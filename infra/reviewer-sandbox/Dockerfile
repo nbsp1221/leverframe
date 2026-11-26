@@ -73,6 +73,13 @@ RUN set -eux; \
     ln -sfn /opt/leverframe-codex/bin/codex /usr/local/share/npm-global/bin/codex; \
     rm "${codex_archive}"
 
+ENV LEVERFRAME_EXPECTED_CODEX_VERSION=${CODEX_VERSION} \
+    LEVERFRAME_EXPECTED_NODE_VERSION=${NODE_VERSION} \
+    LEVERFRAME_EXPECTED_PNPM_VERSION=${PNPM_VERSION} \
+    LEVERFRAME_EXPECTED_MISE_VERSION=${MISE_VERSION} \
+    LEVERFRAME_EXPECTED_UV_VERSION=${UV_VERSION} \
+    LEVERFRAME_EXPECTED_DEVCONTAINER_VERSION=${DEVCONTAINER_VERSION}
+
 COPY smoke.sh /usr/local/bin/leverframe-sandbox-smoke
 COPY qa.sh /usr/local/bin/leverframe-sandbox-qa
 

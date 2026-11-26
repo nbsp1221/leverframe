@@ -1,12 +1,12 @@
 #!/bin/sh
 set -eu
 
-expected_node='v24.20.0'
-expected_pnpm='11.20.0'
-expected_mise='2026.8.14'
-expected_uv='0.12.6'
-expected_devcontainer='0.88.0'
-expected_codex='codex-cli 0.171.0'
+expected_node="v${LEVERFRAME_EXPECTED_NODE_VERSION:?}"
+expected_pnpm="${LEVERFRAME_EXPECTED_PNPM_VERSION:?}"
+expected_mise="${LEVERFRAME_EXPECTED_MISE_VERSION:?}"
+expected_uv="${LEVERFRAME_EXPECTED_UV_VERSION:?}"
+expected_devcontainer="${LEVERFRAME_EXPECTED_DEVCONTAINER_VERSION:?}"
+expected_codex="codex-cli ${LEVERFRAME_EXPECTED_CODEX_VERSION:?}"
 
 node_version="$(node --version)"
 pnpm_version="$(pnpm --version)"
