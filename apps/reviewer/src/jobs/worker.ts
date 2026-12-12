@@ -329,6 +329,7 @@ export class ReviewWorker {
         reviewMode,
         signal: controller.signal,
         title: pullRequest.title,
+        body: pullRequest.body,
         onPromptPrepared: (snapshot) => {
           this.options.database.recordReviewMetadata({
             baseSha: pullRequest.baseSha,

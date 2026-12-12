@@ -12,6 +12,8 @@ For example, a PR changes a free shipping threshold from `>= 100` to `> 100`. A 
 
 This experimental release targets one operator running trusted private repositories on a Linux host. Reviews execute repository code and send context to the configured model provider. They consume your plan allowance and local compute. Use repositories whose contributors and automation you trust. Keep the dashboard private. It has no application-level login.
 
+The review prompt includes the PR title and up to 8,000 Unicode characters of its description at review time. Leverframe sends this context to the model and stores the prompt snapshot locally. Keep sensitive information out of PR descriptions. Editing the description alone does not trigger a review.
+
 ### 1. Prepare the host
 
 Use Docker Engine, Docker Compose v2 or later and Docker Sandboxes (`sbx` 0.39.0 or later). The supplied Compose file assumes a Linux user with UID 1000, a local `sandboxd` and the host paths shown in [compose.yaml](compose.yaml). Allow space for the template and at least 4 CPUs and 8 GiB for a review sandbox. Run the following from the repository root as the user who runs `sbx`.

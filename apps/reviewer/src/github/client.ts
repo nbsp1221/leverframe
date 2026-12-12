@@ -19,7 +19,14 @@ const maximumGitHubBodyCharacters = 60_000;
 const githubPageSize = 100;
 const maximumGitHubPages = 100;
 
+interface PullRequestTarget {
+  installationId: number;
+  pullRequestNumber: number;
+  repository: string;
+}
+
 export interface PullRequestDetails {
+  body: string;
   baseRef: string;
   baseSha: string;
   cloneUrl: string;
@@ -260,11 +267,7 @@ export class GitHubAppClient {
         };
   }
 
-  async getPullRequest(input: {
-    installationId: number;
-    pullRequestNumber: number;
-    repository: string;
-  }): Promise<PullRequestDetails> {
+  async getPullRequest(input: PullRequestTarget): Promise<PullRequestDetails> {
     const [owner, repository] = splitRepository(input.repository);
     const octokit = await this.#app.getInstallationOctokit(input.installationId);
     const response = await this.#withRetry(() =>
@@ -277,6 +280,7 @@ export class GitHubAppClient {
 
     return {
       baseRef: response.data.base.ref,
+      body: response.data.body ?? '',
       baseSha: response.data.base.sha,
       cloneUrl: response.data.base.repo.clone_url,
       defaultBranch: response.data.base.repo.default_branch,
@@ -532,11 +536,7 @@ export class GitHubAppClient {
     }
   }
 
-  async findStatusComment(input: {
-    installationId: number;
-    pullRequestNumber: number;
-    repository: string;
-  }): Promise<number | undefined> {
+  async findStatusComment(input: PullRequestTarget): Promise<number | undefined> {
     const [owner, repository] = splitRepository(input.repository);
     const octokit = await this.#app.getInstallationOctokit(input.installationId);
     return this.#findIssueComment({

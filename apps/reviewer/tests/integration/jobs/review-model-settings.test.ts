@@ -42,6 +42,7 @@ it('keeps an active job on its starting pair and uses a saved pair for the next 
   const headSha = 'a'.repeat(40);
   github.getPullRequest.mockResolvedValue({
     baseRef: 'main',
+    body: 'Preserve the public pricing contract.',
     baseSha: 'b'.repeat(40),
     cloneUrl: 'https://github.com/example/project.git',
     defaultBranch: 'main',
@@ -123,6 +124,7 @@ it('keeps an active job on its starting pair and uses a saved pair for the next 
     const calls = vi.mocked(runStreamingProcess).mock.calls;
     expect(calls).toHaveLength(2);
     for (const [index, settings] of [original, next].entries()) {
+      expect(calls[index]![2]?.input).toContain('Preserve the public pricing contract.');
       const args = calls[index]![1];
       expect(args[args.indexOf('--model') + 1]).toBe(settings.model);
       expect(args[args.indexOf('--config') + 1]).toBe(
