@@ -63,6 +63,7 @@ test('browser evaluation writes use the real reviewer contracts', async ({
   await page.goto('/en/reviews/1');
   await expect(page.getByRole('heading', { name: 'Real E2E review' })).toBeVisible();
   const reviewEvaluation = page.getByRole('complementary', { name: 'Review evaluation' });
+  await reviewEvaluation.locator('summary').filter({ hasText: 'Optional review feedback' }).click();
   await expect(
     reviewEvaluation.getByRole('radio', { name: 'Helpful', exact: true }),
   ).toHaveAttribute('aria-checked', 'true');
@@ -123,6 +124,10 @@ test('browser evaluation writes use the real reviewer contracts', async ({
 
   await page.reload();
   const reloadedReviewEvaluation = page.getByRole('complementary', { name: 'Review evaluation' });
+  await reloadedReviewEvaluation
+    .locator('summary')
+    .filter({ hasText: 'Optional review feedback' })
+    .click();
   await reloadedReviewEvaluation.getByRole('radio', { name: 'Helpful', exact: true }).click();
   await reloadedReviewEvaluation
     .getByRole('textbox', { name: 'Rationale' })
@@ -157,6 +162,7 @@ test('browser preserves a human draft when an external client wins the revision 
   await forwardApi(page);
   await page.goto('/en/reviews/1');
   const reviewEvaluation = page.getByRole('complementary', { name: 'Review evaluation' });
+  await reviewEvaluation.locator('summary').filter({ hasText: 'Optional review feedback' }).click();
   await reviewEvaluation.getByRole('radio', { name: 'Could be better', exact: true }).click();
   const rationale = reviewEvaluation.getByRole('textbox', { name: 'Rationale' });
   await rationale.fill('human draft must survive a stale write');
@@ -192,6 +198,7 @@ test('browser preserves drafts on a 500 response', async ({ page }, testInfo) =>
     route.fulfill({ status: 500, body: JSON.stringify({ error: 'fixture failure' }) }),
   );
   const reviewEvaluation = page.getByRole('complementary', { name: 'Review evaluation' });
+  await reviewEvaluation.locator('summary').filter({ hasText: 'Optional review feedback' }).click();
   await reviewEvaluation.getByRole('radio', { name: 'Helpful', exact: true }).click();
   const rationale = reviewEvaluation.getByRole('textbox', { name: 'Rationale' });
   await rationale.fill('draft survives 500');

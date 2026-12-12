@@ -4,7 +4,7 @@
 
 - Review new pull requests and follow-up commits automatically.
 - See evidence, suggested fixes, commands and verification limits. Some findings follow directly from the code, without a failing test.
-- Track earlier findings as the pull request changes. Inspect runs and evaluate individual findings in the private dashboard.
+- Track earlier findings as the pull request changes. Inspect failures, coverage, token usage and evidence in the private dashboard.
 
 For example, a PR changes a free shipping threshold from `>= 100` to `> 100`. A reviewer can run the same checkout test on both revisions and show that an order of exactly 100 now incurs a fee. Whether that warrants a fix depends on the intended policy. This is an illustrative example.
 
@@ -133,9 +133,19 @@ At startup the reviewer reads visible models and supported reasoning levels from
 
 The private `GET /api/v1/settings/reviews` endpoint returns the effective pair and supported runner model catalog; `PUT` validates and saves both fields together in SQLite. Saved values survive restarts and take precedence over `REVIEW_MODEL` and `REVIEW_REASONING_EFFORT`, which remain startup defaults when nothing has been saved. The catalog describes supported runner configurations, not verified account access or guaranteed review quality. These operator endpoints share the private network boundary of the observation API and must not be exposed publicly.
 
+## Review dashboard
+
+Open **Overview** to check review volume, token usage and PRs needing attention. Filter by repository, model and date range. Switch between KST and UTC or change the end date to inspect earlier periods. Select a day, repository or model to find the contributing runs. Use **PR history** to compare the initial evidence with the latest observation. **Runs** links to execution details, logs and optional feedback.
+
+- Each job counts once. A reviewed PR has at least one completed job during the selected period. Median duration uses completed jobs with recorded start and completion times.
+- Token totals include input and output from every recorded Codex attempt, including retries. Cached input and reasoning output are already included. Cache writes are listed separately. Partial attempts contribute only reported turns. Historical runs without usage show a dash. These figures measure processing volume and do not indicate remaining subscription allowance.
+- Finding outcomes group confirmed publications by repository, PR and fingerprint. The discovery period selects the first report. Later successful reviews can update the outcome, including after the end date. A fixed finding is an observation about the code. It cannot tell you whether the review caused the change or how accurate the reviewer is.
+
 ## Review API
 
 The web UI and external tools use the same versioned review API and evaluation revisions. Leverframe does not provide a separate agent API or run an approval workflow. An external agent can inspect a completed review, propose judgments to a human, and use the documented evaluation endpoints after the human approves the result.
+
+Use `GET /api/v1/reviews/analytics` with UTC timestamps `from` (inclusive) and `until` (exclusive), up to 31 days apart. Runs use review start time when available and creation time otherwise. For discovery counts, include only findings whose `first.id` belongs to the selected runs. The response also includes older unresolved findings on those PRs.
 
 The private deployment serves three views of the same contract:
 

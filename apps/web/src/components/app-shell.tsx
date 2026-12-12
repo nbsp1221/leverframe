@@ -33,6 +33,7 @@ import { MoonIcon, SunIcon } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useTheme } from 'next-themes';
 import Image from 'next/image';
+import { useSearchParams } from 'next/navigation';
 import { NuqsAdapter } from 'nuqs/adapters/next/app';
 import { type CSSProperties, useEffect, useState } from 'react';
 import { ReviewSettingsDraftProvider } from '../features/review-settings/review-settings-draft';
@@ -41,6 +42,7 @@ import { confirmDirtyNavigation } from '../lib/dirty-navigation';
 import { useSettingsHref } from './connection-settings-link';
 import { SettingsSidebar } from './settings-navigation';
 import {
+  ReviewNavigation,
   WorkspaceContext,
   WorkspaceNavigation,
   getWorkspaceDestination,
@@ -55,14 +57,17 @@ export function AppShell({
   children,
   workspace,
 }: Readonly<{ children: React.ReactNode; workspace: StatusResponse['workspace'] | null }>) {
+  const params = useSearchParams();
+  const isPreview = process.env.NODE_ENV === 'development' && params.has('fixture');
+  const dashboard = usePathname() === '/reviews' && !isPreview;
   return (
     <WorkspaceContext value={workspace}>
       <ReviewSettingsDraftProvider>
         <TooltipProvider delay={250}>
           <NuqsAdapter>
             <SidebarProvider defaultOpen style={shellSize}>
-              <AppSidebar />
-              <SidebarMain>{children}</SidebarMain>
+              {!dashboard && <AppSidebar />}
+              <SidebarMain dashboard={dashboard}>{children}</SidebarMain>
             </SidebarProvider>
           </NuqsAdapter>
         </TooltipProvider>
@@ -126,7 +131,10 @@ function AppSidebar() {
   );
 }
 
-function SidebarMain({ children }: Readonly<{ children: React.ReactNode }>) {
+function SidebarMain({
+  children,
+  dashboard,
+}: Readonly<{ children: React.ReactNode; dashboard: boolean }>) {
   const t = useTranslations('common');
   const locale = useLocale();
   const router = useRouter();
@@ -160,6 +168,63 @@ function SidebarMain({ children }: Readonly<{ children: React.ReactNode }>) {
   const settingsHref = useSettingsHref();
   const isSettings = destination?.href === '/settings';
 
+  const controls = (
+    <div className="flex shrink-0 items-center gap-1.5">
+      <ToggleGroup
+        aria-label={t('language')}
+        value={[locale]}
+        onValueChange={(value) => changeLocale(value[0] ?? locale)}
+        variant="default"
+        size="sm"
+        spacing={0}
+        className="rounded-xl bg-surface-subtle p-0.5"
+      >
+        <ToggleGroupItem
+          value="en"
+          aria-label={t('english')}
+          className="h-7 min-w-9 rounded-lg border-0 px-2 text-xs font-medium text-muted-foreground shadow-none data-[state=on]:bg-surface data-[state=on]:text-foreground data-[state=on]:shadow-sm"
+        >
+          EN
+        </ToggleGroupItem>
+        <ToggleGroupItem
+          value="ko"
+          aria-label={t('korean')}
+          className="h-7 min-w-9 rounded-lg border-0 px-2 text-xs font-medium text-muted-foreground shadow-none data-[state=on]:bg-surface data-[state=on]:text-foreground data-[state=on]:shadow-sm"
+        >
+          KO
+        </ToggleGroupItem>
+      </ToggleGroup>
+
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-9 rounded-xl text-muted-foreground hover:bg-surface hover:text-foreground"
+              aria-label={isDark ? t('lightTheme') : t('darkTheme')}
+              onClick={() => setTheme(isDark ? 'light' : 'dark')}
+            />
+          }
+        >
+          {isDark ? (
+            <SunIcon aria-hidden="true" className="size-4" />
+          ) : (
+            <MoonIcon aria-hidden="true" className="size-4" />
+          )}
+        </TooltipTrigger>
+        <TooltipContent>{isDark ? t('lightTheme') : t('darkTheme')}</TooltipContent>
+      </Tooltip>
+    </div>
+  );
+  if (dashboard) {
+    return (
+      <div className="flex min-h-svh min-w-0 flex-1 flex-col bg-background">
+        <ReviewNavigation>{controls}</ReviewNavigation>
+        <main className="px-[4%] py-6 sm:py-9">{children}</main>
+      </div>
+    );
+  }
   return (
     <div className="flex min-h-svh min-w-0 flex-1 flex-col bg-background">
       <header className="sticky top-0 z-20 flex h-16 items-center border-b border-border/80 bg-background/90 px-3 backdrop-blur-xl sm:px-5">
@@ -227,53 +292,7 @@ function SidebarMain({ children }: Readonly<{ children: React.ReactNode }>) {
           </BreadcrumbList>
         </Breadcrumb>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          <ToggleGroup
-            aria-label={t('language')}
-            value={[locale]}
-            onValueChange={(value) => changeLocale(value[0] ?? locale)}
-            variant="default"
-            size="sm"
-            spacing={0}
-            className="rounded-xl bg-surface-subtle p-0.5"
-          >
-            <ToggleGroupItem
-              value="en"
-              aria-label={t('english')}
-              className="h-7 min-w-9 rounded-lg border-0 px-2 text-xs font-medium text-muted-foreground shadow-none data-[state=on]:bg-surface data-[state=on]:text-foreground data-[state=on]:shadow-sm"
-            >
-              EN
-            </ToggleGroupItem>
-            <ToggleGroupItem
-              value="ko"
-              aria-label={t('korean')}
-              className="h-7 min-w-9 rounded-lg border-0 px-2 text-xs font-medium text-muted-foreground shadow-none data-[state=on]:bg-surface data-[state=on]:text-foreground data-[state=on]:shadow-sm"
-            >
-              KO
-            </ToggleGroupItem>
-          </ToggleGroup>
-
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-9 rounded-xl text-muted-foreground hover:bg-surface hover:text-foreground"
-                  aria-label={isDark ? t('lightTheme') : t('darkTheme')}
-                  onClick={() => setTheme(isDark ? 'light' : 'dark')}
-                />
-              }
-            >
-              {isDark ? (
-                <SunIcon aria-hidden="true" className="size-4" />
-              ) : (
-                <MoonIcon aria-hidden="true" className="size-4" />
-              )}
-            </TooltipTrigger>
-            <TooltipContent>{isDark ? t('lightTheme') : t('darkTheme')}</TooltipContent>
-          </Tooltip>
-        </div>
+        {controls}
       </header>
 
       <main className="w-full flex-1 px-4 py-7 sm:px-6 lg:px-8 lg:py-9">{children}</main>

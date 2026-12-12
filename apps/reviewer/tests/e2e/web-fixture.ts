@@ -56,6 +56,7 @@ const result = {
 database.enqueuePullRequest({
   action: 'opened',
   deliveryId: 'e2e-1',
+  model: 'gpt-6.3-astra',
   headSha: '1'.padStart(40, '0'),
   baseSha: 'a'.repeat(40),
   installationId: 42,
@@ -66,8 +67,42 @@ database.enqueuePullRequest({
 });
 const job = database.claimNextJob();
 if (job !== undefined) {
-  database.updateJob({ id: job.id, state: 'DONE', expectedStates: ['CHECKING_OUT'] });
+  database.updateJob({
+    id: job.id,
+    publishedReviewId: 1,
+    state: 'DONE',
+    expectedStates: ['CHECKING_OUT'],
+  });
   database.recordReviewArtifact(job.id, result);
+  database.analytics.saveAttempt(job.id, {
+    attempt: 1,
+    model: 'gpt-6.3-astra',
+    complete: true,
+    usage: {
+      input_tokens: 90791,
+      cached_input_tokens: 78720,
+      cache_write_input_tokens: 0,
+      output_tokens: 1389,
+      reasoning_output_tokens: 9,
+    },
+  });
+  database.enqueuePullRequest({
+    action: 'opened',
+    deliveryId: 'e2e-2',
+    headSha: 'b'.repeat(40),
+    installationId: 42,
+    policyVersion: 'e2e-v1',
+    pullRequestNumber: 2,
+    pullRequestTitle: 'Failed checkout',
+    repository: 'e2e/other',
+  });
+  const failure = database.claimNextJob()!;
+  database.updateJob({
+    id: failure.id,
+    state: 'FAILED',
+    expectedStates: ['CHECKING_OUT'],
+    error: 'Fixture checkout failed',
+  });
 }
 
 const server = createLeverframeServer(

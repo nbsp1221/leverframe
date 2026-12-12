@@ -366,6 +366,10 @@ test.describe('review shell fixtures', () => {
       }
     });
     const reviewEvaluation = page.getByRole('complementary', { name: 'Review evaluation' });
+    await reviewEvaluation
+      .locator('summary')
+      .filter({ hasText: 'Optional review feedback' })
+      .click();
     await reviewEvaluation.getByRole('radio', { name: 'Helpful', exact: true }).click();
     await reviewEvaluation.getByRole('textbox', { name: 'Rationale' }).fill('browser rationale');
     await reviewEvaluation.getByRole('button', { name: 'Save evaluation' }).click();
@@ -386,6 +390,10 @@ test.describe('review shell fixtures', () => {
       route.fulfill({ status: 409, json: { error: 'stale' } }),
     );
     const reviewEvaluation = page.getByRole('complementary', { name: 'Review evaluation' });
+    await reviewEvaluation
+      .locator('summary')
+      .filter({ hasText: 'Optional review feedback' })
+      .click();
     await reviewEvaluation.getByRole('radio', { name: 'Helpful', exact: true }).click();
     const rationale = reviewEvaluation.getByRole('textbox', { name: 'Rationale' });
     await rationale.fill('keep this draft');
@@ -442,6 +450,10 @@ test.describe('review shell fixtures', () => {
       await route.fulfill({ json: { revision, current: revision } });
     });
     const reviewEvaluation = page.getByRole('complementary', { name: 'Review evaluation' });
+    await reviewEvaluation
+      .locator('summary')
+      .filter({ hasText: 'Optional review feedback' })
+      .click();
     const helpful = reviewEvaluation.getByRole('radio', { name: 'Helpful', exact: true });
     await helpful.focus();
     await page.keyboard.press('Enter');

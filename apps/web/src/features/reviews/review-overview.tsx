@@ -126,7 +126,7 @@ export async function ReviewOverview({
   );
 }
 
-async function GitHubSetup({
+export async function GitHubSetup({
   registration,
 }: {
   registration: StatusResponse['workspace']['github_registration'];

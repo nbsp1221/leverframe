@@ -10,6 +10,7 @@ import {
 import { ArrowLeftIcon, ChevronDownIcon, ExternalLinkIcon } from 'lucide-react';
 import { getTranslations } from 'next-intl/server';
 import { Link } from '../../i18n/navigation';
+import { Attempts } from './analytics/panel';
 import { CopyShaButton } from './copy-sha';
 import { FindingContext } from './finding-context';
 import { ReviewEvaluationPanel } from './review-evaluation';
@@ -31,6 +32,7 @@ export async function ReviewDetailPage({
   evaluations?: EvaluationsResponse | null;
 }) {
   const t = await getTranslations('reviewDetail');
+  const stats = await getTranslations('analytics');
   const githubUrl = `https://github.com/${detail.repository}/pull/${detail.pull_request_number}`;
   const completed = detail.status === 'completed';
 
@@ -113,12 +115,16 @@ export async function ReviewDetailPage({
           className="min-w-0 space-y-5 xl:sticky xl:top-20 xl:self-start"
           aria-label={completed ? t('evaluation') : t('runInfoTitle')}
         >
+          <RunInfo detail={detail} t={t} />
+          <section className="space-y-3 rounded-2xl border bg-surface p-5">
+            <h2 className="font-semibold">{stats('processed')}</h2>
+            <Attempts attempts={detail.attempts ?? []} />
+          </section>
           {completed ? (
-            <section className="rounded-2xl border border-border/75 bg-surface p-5 shadow-sm shadow-foreground/[0.025]">
-              <h2 className="text-lg font-bold tracking-[-0.025em]">{t('reviewHelpfulTitle')}</h2>
-              <p className="mt-1.5 text-sm leading-5 text-muted-foreground">
-                {t('reviewHelpfulDescription')}
-              </p>
+            <details className="rounded-2xl border bg-surface p-5">
+              <summary className="cursor-pointer text-sm font-semibold">
+                {stats('optional')}
+              </summary>
               <ReviewEvaluationPanel
                 reviewId={detail.id}
                 target="review"
@@ -131,9 +137,8 @@ export async function ReviewDetailPage({
                 disabledReason={!detail.artifact.available ? 'artifact' : 'evaluations'}
                 presentation="rail"
               />
-            </section>
+            </details>
           ) : null}
-          <RunInfo detail={detail} t={t} />
         </aside>
       </div>
     </ReviewPageFrame>
