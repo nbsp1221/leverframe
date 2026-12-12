@@ -95,7 +95,7 @@ describe('server configuration', () => {
     }
   });
 
-  it.each(['REVIEW_MODEL', 'DEVELOPMENT_MODEL'])('requires an explicit %s', (key) => {
+  it('requires an explicit review model', () => {
     expect(() =>
       loadServerConfig({
         ...models,
@@ -104,9 +104,22 @@ describe('server configuration', () => {
         GITHUB_ALLOWED_OWNER_ID: '42',
         GITHUB_APP_NAME: 'example-leverframe-app',
         REVIEW_SANDBOX_TEMPLATE: sandboxTemplate,
-        [key]: undefined,
+        REVIEW_MODEL: undefined,
       }),
     ).toThrow(/model/);
+  });
+
+  it('does not require development settings for reviews', () => {
+    const config = loadServerConfig({
+      APP_UI_BASE_URL: 'https://leverframe.example.com',
+      GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
+      GITHUB_ALLOWED_OWNER_ID: '42',
+      GITHUB_APP_NAME: 'example-leverframe-app',
+      REVIEW_SANDBOX_TEMPLATE: sandboxTemplate,
+      REVIEW_MODEL: models.REVIEW_MODEL,
+      DEVELOPMENT_VERIFICATION_COMMAND: ' ',
+    });
+    expect(config.development).toBeUndefined();
   });
 
   it('defaults to high reasoning', () => {

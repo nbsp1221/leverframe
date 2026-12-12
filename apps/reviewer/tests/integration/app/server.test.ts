@@ -1,8 +1,8 @@
 import type { AddressInfo } from 'node:net';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ServerConfig } from '../../../src/app/config.js';
 import { createObservations } from '../../../src/app/server-common.js';
 import { createLeverframeServer } from '../../../src/app/server.js';
@@ -36,6 +36,7 @@ const config: ServerConfig = {
 const resources: Array<() => void> = [];
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   for (const close of resources.splice(0)) {
     close();
   }
@@ -44,17 +45,20 @@ afterEach(() => {
 async function startServer(
   hooks: Parameters<typeof createLeverframeServer>[3] = {},
   surface: 'private' | 'webhook' = 'private',
+  registered = true,
 ) {
   const temporaryDirectory = mkdtempSync(join(tmpdir(), 'leverframe-test-'));
   const credentials = new CredentialStore(temporaryDirectory);
-  credentials.write({
-    appId: 42,
-    clientId: 'client-id',
-    name: 'Example Reviewer',
-    privateKey: 'private-key',
-    slug: 'example-reviewer',
-    webhookSecret: secret,
-  });
+  if (registered) {
+    credentials.write({
+      appId: 42,
+      clientId: 'client-id',
+      name: 'Example Reviewer',
+      privateKey: 'private-key',
+      slug: 'example-reviewer',
+      webhookSecret: secret,
+    });
+  }
   const database = new JobDatabase(':memory:');
   const server = createLeverframeServer(config, database, credentials, hooks, undefined, surface);
   await new Promise<void>((resolve) => {
@@ -70,7 +74,7 @@ async function startServer(
     () => rmSync(temporaryDirectory, { force: true, recursive: true }),
   );
   const address = server.address() as AddressInfo;
-  return { database, url: `http://127.0.0.1:${address.port}` };
+  return { database, temporaryDirectory, url: `http://127.0.0.1:${address.port}` };
 }
 
 function webhookBody(action = 'opened', draft = false): Buffer {
@@ -146,6 +150,69 @@ describe('Leverframe server', () => {
     expect(response.status).toBe(202);
     expect(database.countJobs()).toBe(1);
     await expect(status()).resolves.toMatchObject({ github: { status: 'healthy' } });
+  });
+
+  it('registers on a fresh server and accepts signed PRs without restarting', async () => {
+    const { url, database } = await startServer({}, 'private', false);
+    const localFetch = globalThis.fetch;
+    const convert = vi.fn(() =>
+      Promise.resolve(
+        Response.json({
+          client_id: 'client',
+          id: 42,
+          name: 'Example Reviewer',
+          pem: 'test-private-key',
+          slug: 'example-reviewer',
+          webhook_secret: secret,
+        }),
+      ),
+    );
+    vi.stubGlobal('fetch', convert);
+
+    const status = async () =>
+      (await localFetch(`${url}/api/v1/status`)).json() as Promise<unknown>;
+
+    await expect(status()).resolves.toMatchObject({
+      workspace: { github_registration: 'missing' },
+    });
+    expect((await localFetch(`${url}/webhooks/github`, { method: 'POST' })).status).toBe(503);
+    const setup = await localFetch(`${url}/setup/github`);
+    expect(setup.status).toBe(200);
+    const state = /state=([a-f0-9]+)/.exec(await setup.text())?.[1];
+    expect(state).toBeTruthy();
+    const callback = `${url}/setup/github/callback?code=example&state=`;
+    expect((await localFetch(callback + 'wrong')).status).toBe(400);
+    expect(convert).not.toHaveBeenCalled();
+    const response = await localFetch(callback + state);
+    expect(response.status).toBe(201);
+    expect(await response.text()).toContain('github.com/apps/example-reviewer/installations/new');
+    expect((await localFetch(callback + state)).status).toBe(409);
+    expect(convert).toHaveBeenCalledOnce();
+    await expect(status()).resolves.toMatchObject({
+      workspace: { github_registration: 'registered' },
+    });
+    const body = webhookBody();
+    const delivery = await localFetch(`${url}/webhooks/github`, {
+      method: 'POST',
+      headers: {
+        'x-github-delivery': 'first-delivery',
+        'x-github-event': 'pull_request',
+        'x-hub-signature-256': createWebhookSignature(body, secret),
+      },
+      body: body.toString('utf8'),
+    });
+    expect(delivery.status).toBe(202);
+    expect(database.countJobs()).toBe(1);
+  });
+
+  it('does not offer new registration over partial credentials', async () => {
+    const { url, temporaryDirectory } = await startServer({}, 'private', false);
+    writeFileSync(join(temporaryDirectory, 'github-app.pem'), 'existing');
+    expect((await fetch(`${url}/setup/github`)).status).toBe(409);
+    expect((await fetch(`${url}/setup/github/callback?code=x&state=y`)).status).toBe(409);
+    await expect((await fetch(`${url}/api/v1/status`)).json()).resolves.toMatchObject({
+      workspace: { github_registration: 'incomplete' },
+    });
   });
 
   it('reports health', async () => {

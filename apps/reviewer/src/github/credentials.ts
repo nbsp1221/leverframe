@@ -23,12 +23,17 @@ export class CredentialStore {
     this.#directory = directory;
   }
 
+  registrationStatus(): 'missing' | 'incomplete' | 'registered' {
+    const files = [this.#metadataPath, this.#privateKeyPath, this.#webhookSecretPath];
+    const present = files.filter((path) => existsSync(path)).length;
+    if (present === 0) {
+      return 'missing';
+    }
+    return present === files.length ? 'registered' : 'incomplete';
+  }
+
   exists(): boolean {
-    return (
-      existsSync(this.#metadataPath) &&
-      existsSync(this.#privateKeyPath) &&
-      existsSync(this.#webhookSecretPath)
-    );
+    return this.registrationStatus() === 'registered';
   }
 
   read(): GitHubAppCredentials {

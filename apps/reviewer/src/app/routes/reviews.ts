@@ -5,6 +5,7 @@ import {
   type DeleteEvaluationRequest,
   type FindingEvaluationWriteRequest,
   type ReviewEvaluationWriteRequest,
+  type StatusResponse,
   contextResponseSchema,
   deleteEvaluationRequestSchema,
   errorResponseSchema,
@@ -295,6 +296,7 @@ export function registerReviewRoutes(
   hooks: ServerHooks,
   observations: Record<Dependency, Observation>,
   recordRead: () => void,
+  workspace: () => StatusResponse['workspace'],
 ): void {
   app.openapi(statusRoute, (c) => {
     recordRead();
@@ -310,6 +312,7 @@ export function registerReviewRoutes(
     const response = statusResponseSchema.parse({
       overall,
       observed_at: new Date().toISOString(),
+      workspace: workspace(),
       ...observations,
       active_jobs: Object.values(activeStages).reduce((sum, count) => sum + count, 0),
       active_stages: activeStages,

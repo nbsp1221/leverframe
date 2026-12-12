@@ -48,10 +48,12 @@ const webhookUrlSchema = z.string().superRefine((value, context) => {
 });
 
 const sandboxTemplateSchema = z
-  .string()
+  .string({
+    error: 'Set REVIEW_SANDBOX_TEMPLATE to the tag printed by infra/reviewer-sandbox/install.sh',
+  })
   .regex(
     /^leverframe-review-sandbox:sha256-[0-9a-f]{64}$/,
-    'must be a content-addressed local Leverframe sandbox template tag',
+    'REVIEW_SANDBOX_TEMPLATE must be a content-addressed local Leverframe sandbox template tag',
   );
 
 const serverConfigSchema = z.object({
@@ -61,7 +63,11 @@ const serverConfigSchema = z.object({
   host: z.string().min(1),
   jobsDirectory: z.string().min(1),
   githubAppName: z.string().min(1),
-  model: z.string().trim().min(1).max(200),
+  model: z
+    .string({ error: 'Set REVIEW_MODEL to an available Codex model' })
+    .trim()
+    .min(1, 'Set REVIEW_MODEL to an available Codex model')
+    .max(200),
   port: z.number().int().min(1).max(65_535),
   uiBaseUrl: uiBaseUrlSchema,
   webhookUrl: webhookUrlSchema,
@@ -69,12 +75,14 @@ const serverConfigSchema = z.object({
   reasoningEffort: z.enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']),
   resourcesDirectory: z.string().min(1),
   sandboxTemplate: sandboxTemplateSchema,
-  development: z.object({
-    model: z.string().trim().min(1),
-    commitSkillDirectory: z.string().min(1),
-    createPrSkillDirectory: z.string().min(1),
-    verificationCommand: z.string().trim().min(1).max(2000),
-  }),
+  development: z
+    .object({
+      model: z.string().trim().min(1),
+      commitSkillDirectory: z.string().min(1),
+      createPrSkillDirectory: z.string().min(1),
+      verificationCommand: z.string().trim().min(1).max(2000),
+    })
+    .optional(),
   multicaCliPath: z.string().min(1).nullable().optional(),
 });
 
@@ -135,14 +143,16 @@ export function loadServerConfig(environment: NodeJS.ProcessEnv = process.env): 
     reasoningEffort: environment.REVIEW_REASONING_EFFORT ?? 'high',
     resourcesDirectory,
     sandboxTemplate: environment.REVIEW_SANDBOX_TEMPLATE,
-    development: {
-      model: environment.DEVELOPMENT_MODEL,
-      commitSkillDirectory:
-        environment.DEVELOPMENT_COMMIT_SKILL_DIRECTORY ?? '/agent-skills/commit',
-      createPrSkillDirectory:
-        environment.DEVELOPMENT_CREATE_PR_SKILL_DIRECTORY ?? '/agent-skills/create-pr',
-      verificationCommand: environment.DEVELOPMENT_VERIFICATION_COMMAND ?? 'pnpm check',
-    },
+    development: environment.DEVELOPMENT_MODEL?.trim()
+      ? {
+          model: environment.DEVELOPMENT_MODEL,
+          commitSkillDirectory:
+            environment.DEVELOPMENT_COMMIT_SKILL_DIRECTORY ?? '/agent-skills/commit',
+          createPrSkillDirectory:
+            environment.DEVELOPMENT_CREATE_PR_SKILL_DIRECTORY ?? '/agent-skills/create-pr',
+          verificationCommand: environment.DEVELOPMENT_VERIFICATION_COMMAND ?? 'pnpm check',
+        }
+      : undefined,
     multicaCliPath: environment.MULTICA_CLI_PATH?.trim() || null,
   });
 }

@@ -103,7 +103,9 @@ function createApi(
   };
 
   registerGitHubRoutes(app, config, database, credentials, hooks, observed);
-  registerDevelopmentRoutes(app, database, hooks);
+  if (config.development) {
+    registerDevelopmentRoutes(app, database, hooks);
+  }
   registerDecisionRoutes(app, hooks.decisions, hooks.decisionRegistration);
   registerConnectorRoutes(
     app,
@@ -112,7 +114,12 @@ function createApi(
     hooks.decisions,
     hooks.decisionRegistration,
   );
-  registerReviewRoutes(app, database, hooks, observations, recordRead);
+  registerReviewRoutes(app, database, hooks, observations, recordRead, () => ({
+    github_registration: credentials.registrationStatus(),
+    development: config.development !== undefined,
+    decisions: hooks.decisions !== undefined,
+    connections: hooks.connectors !== undefined,
+  }));
   registerReviewSettingsRoutes(
     app,
     database.reviewSettings,

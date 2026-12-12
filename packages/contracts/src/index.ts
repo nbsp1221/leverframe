@@ -148,6 +148,12 @@ export const dependencyObservationSchema = z.object({
 });
 
 export const statusResponseSchema = z.object({
+  workspace: z.object({
+    github_registration: z.enum(['missing', 'incomplete', 'registered']),
+    development: z.boolean(),
+    decisions: z.boolean(),
+    connections: z.boolean(),
+  }),
   overall: dependencyStatusSchema,
   observed_at: isoDate,
   api: dependencyObservationSchema,

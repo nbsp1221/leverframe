@@ -4,9 +4,9 @@ import type { ReviewModel } from '@repo/contracts/review-settings';
 import { type CAC, cac } from 'cac';
 import { loadServerConfig } from './app/config.js';
 import { createDecisionRuntime } from './app/decision-runtime.js';
+import { createDevelopmentRuntime } from './app/development-runtime.js';
 import { createObservations } from './app/server-common.js';
 import { type ServerHooks, createLeverframeServer } from './app/server.js';
-import { DevelopmentController } from './development/controller.js';
 import { ExecutionTraceStore } from './execution/trace.js';
 import { GitHubAppClient } from './github/client.js';
 import { CredentialStore } from './github/credentials.js';
@@ -15,12 +15,9 @@ import { JobDatabase } from './jobs/database.js';
 import { startReviewWorkerWhenReady } from './jobs/review-worker-startup.js';
 import { ThreadSideEffectWorker } from './jobs/thread-side-effect-worker.js';
 import { ReviewWorker } from './jobs/worker.js';
-import { DevelopmentSandboxManager } from './sandbox/development.js';
 import { recoverOrphanSandboxes } from './sandbox/recovery.js';
 import { SandboxReviewer } from './sandbox/reviewer.js';
 import { preflightSandboxRuntime, sandboxRuntimeAvailable } from './sandbox/runtime.js';
-import { MulticaCliTicketAdapter } from './tickets/multica-cli.js';
-import { TicketProjectionWorker } from './tickets/projection-worker.js';
 
 interface PackageMetadata {
   version: string;
@@ -87,34 +84,12 @@ function serve(): void {
     dataRoot,
   });
   const traceStore = new ExecutionTraceStore(config.jobsDirectory);
-  const github = new GitHubAppClient(credentials.read());
-  const ticketAdapter =
-    config.multicaCliPath === null || config.multicaCliPath === undefined
-      ? undefined
-      : new MulticaCliTicketAdapter({ cliPath: config.multicaCliPath });
-  const developmentController = new DevelopmentController({
-    allowedOwnerId: config.allowedOwnerId,
-    database: database.development,
-    github,
-    model: config.development.model,
-    resources: database.developmentResources,
-    sandbox: new DevelopmentSandboxManager({
-      dataDirectory: dataRoot,
-      sandboxTemplate: config.sandboxTemplate,
-      commitSkillDirectory: config.development.commitSkillDirectory,
-      createPrSkillDirectory: config.development.createPrSkillDirectory,
-    }),
-    verificationCommand: config.development.verificationCommand,
-    workerId: `leverframe-${process.pid}`,
-  });
-  const ticketProjectionWorker =
-    ticketAdapter === undefined
-      ? undefined
-      : new TicketProjectionWorker({
-          adapter: ticketAdapter,
-          database: database.development,
-          projections: database.developmentProjections,
-        });
+  // The private setup route must be reachable before the first App registration.
+  let github: GitHubAppClient | undefined;
+
+  const getGitHub = () => (github ??= new GitHubAppClient(credentials.read()));
+
+  const development = createDevelopmentRuntime(config, database, dataRoot, getGitHub);
   const worker = new ReviewWorker({
     getModelSettings: () =>
       database.reviewSettings.get({
@@ -126,7 +101,7 @@ function serve(): void {
     database,
     jobsDirectory: config.jobsDirectory,
     onReviewCompleted: ({ accepted, findings, job }) => {
-      void developmentController.observeReviewCompleted({
+      void development?.controller.observeReviewCompleted({
         accepted,
         findings: findings.map((finding) => ({
           evidence: finding.evidence,
@@ -157,7 +132,7 @@ function serve(): void {
     onManualCommand: (command) => commandHandler.handle(command),
     onPullRequestCancelled: (cancellation) => {
       worker.cancelPullRequest(cancellation);
-      void developmentController
+      void development?.controller
         .observePullRequestClosed(cancellation)
         .catch((error: unknown) => console.error('development PR lifecycle update failed', error));
     },
@@ -179,86 +154,8 @@ function serve(): void {
         : {}),
       isSandboxAvailable: () => sandboxRuntimeAvailable(config.sandboxTemplate),
       isWorkerRunning: () => worker.isRunning && threadWorker.isRunning,
-      getFindingContext: (input) => github.getFindingContext(input),
-      listDevelopmentRepositories: async () =>
-        (await github.listRepositories(config.allowedOwnerId)).map((repository) => ({
-          default_branch: repository.defaultBranch,
-          private: repository.private,
-          repository: repository.repository,
-        })),
-      resolveDevelopmentRepository: async (repository) => {
-        const resolved = await github.resolveRepository({
-          allowedOwnerId: config.allowedOwnerId,
-          repository,
-        });
-        if (resolved === undefined) {
-          return undefined;
-        }
-        return {
-          baseSha: resolved.defaultBranchSha,
-          cloneUrl: resolved.cloneUrl,
-          defaultBranch: resolved.defaultBranch,
-          installationId: resolved.installationId,
-          repositoryId: resolved.repositoryId,
-        };
-      },
-      ...(ticketAdapter === undefined
-        ? {}
-        : {
-            listDevelopmentTickets: async () =>
-              (await ticketAdapter.listTickets({ limit: 100, offset: 0 })).map((ticket) => ({
-                id: ticket.id,
-                key: ticket.key,
-                priority: ticket.priority,
-                project_id: ticket.projectId,
-                status: ticket.status,
-                title: ticket.title,
-              })),
-            importDevelopmentTicket: async (id: string) => {
-              const [ticket, repositories] = await Promise.all([
-                ticketAdapter.getTicket(id),
-                github.listRepositories(config.allowedOwnerId),
-              ]);
-              const accessible = new Set(repositories.map((repository) => repository.repository));
-              return {
-                id: ticket.id,
-                key: ticket.key,
-                priority: ticket.priority,
-                project_id: ticket.projectId,
-                status: ticket.status,
-                title: ticket.title,
-                goal: [ticket.title, ticket.description].filter(Boolean).join('\n\n'),
-                repository_suggestions: ticket.repositorySuggestions.map((repository) => ({
-                  accessible: accessible.has(repository),
-                  repository,
-                })),
-                external_source: {
-                  provider: 'multica' as const,
-                  id: ticket.id,
-                  key: ticket.key,
-                  url: ticket.url,
-                },
-              };
-            },
-          }),
-      onDevelopmentRunCreated: (runId: number) => {
-        void developmentController.startPlanning(runId);
-      },
-      onDevelopmentRunCancelled: (runId: number) => developmentController.cancelRun(runId),
-      onDevelopmentRunCleanup: (runId: number) => developmentController.cleanupRun(runId),
-      onDevelopmentClarificationAnswer: (
-        input: Parameters<DevelopmentController['answerClarification']>[0],
-      ) => {
-        developmentController.answerClarification(input);
-      },
-      onDevelopmentPlanApproval: (input: Parameters<DevelopmentController['approvePlan']>[0]) => {
-        void developmentController.approvePlan(input);
-      },
-      onDevelopmentPublicationApproval: (
-        input: Parameters<DevelopmentController['approvePublication']>[0],
-      ) => {
-        void developmentController.approvePublication(input);
-      },
+      getFindingContext: (input) => getGitHub().getFindingContext(input),
+      ...development?.hooks,
     },
     traceStore,
   );
@@ -279,6 +176,7 @@ function serve(): void {
   let shuttingDown = false;
   const startupAbort = new AbortController();
   let startupPromise: Promise<void> | undefined;
+  let developmentStartup: Promise<void> | undefined;
 
   const shutdown = () => {
     if (shuttingDown) {
@@ -307,10 +205,11 @@ function serve(): void {
       try {
         await Promise.all([
           startupPromise,
+          developmentStartup,
           worker.stop(),
           threadWorker.stop(),
-          developmentController.stop(),
-          ticketProjectionWorker?.stop(),
+          development?.controller.stop(),
+          development?.ticketProjectionWorker?.stop(),
           decisions?.close(),
         ]);
         for (const listener of servers) {
@@ -333,23 +232,26 @@ function serve(): void {
   server.listen(config.port, config.host, () => {
     decisions?.start();
     console.log(`Leverframe listening on http://${config.host}:${config.port}`);
-    startupPromise = (async () => {
-      await developmentController.recover();
-      if (startupAbort.signal.aborted) {
-        return;
-      }
-      ticketProjectionWorker?.start();
-      await startWorkersAfterRecovery(
-        config.sandboxTemplate,
-        config.jobsDirectory,
-        database,
-        worker,
-        threadWorker,
-        reviewModels,
-        startupAbort.signal,
-      );
-    })().catch((error: unknown) => {
-      console.error('startup recovery failed; workers were not started', error);
+    if (development) {
+      developmentStartup = development.controller
+        .recover()
+        .then(() => {
+          if (!startupAbort.signal.aborted) {
+            development.ticketProjectionWorker?.start();
+          }
+        })
+        .catch((error: unknown) => console.error('development recovery failed', error));
+    }
+    startupPromise = startWorkersAfterRecovery(
+      config.sandboxTemplate,
+      config.jobsDirectory,
+      database,
+      worker,
+      threadWorker,
+      reviewModels,
+      startupAbort.signal,
+    ).catch((error: unknown) => {
+      console.error('review worker startup failed', error);
     });
   });
 }
