@@ -231,9 +231,22 @@ export class SandboxReviewer {
             signal: input.signal,
             timeoutMilliseconds: 30 * 60 * 1000,
           },
-        );
-      } finally {
-        recorder.stop();
+        ).finally(() => recorder.stop());
+      } catch (error) {
+        // The CLI can report login failures on its JSON stream or stderr.
+        const diagnostic = recorder.lastFailure ?? (error instanceof Error ? error.message : '');
+        if (
+          !input.signal.aborted &&
+          /401 unauthorized|not logged in|please (?:run .*?codex login|sign in again)|refresh_token_(?:expired|reused|revoked)/i.test(
+            diagnostic,
+          )
+        ) {
+          throw new Error(
+            'Codex authentication failed. Check the OpenAI login on the Docker Sandboxes host and retry the review.',
+            { cause: error },
+          );
+        }
+        throw error;
       }
 
       const output = await runProcess('sbx', ['exec', sandboxName, 'cat', sandboxOutputPath], {

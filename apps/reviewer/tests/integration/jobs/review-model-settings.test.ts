@@ -28,7 +28,7 @@ vi.mock('../../../src/github/client.js', () => ({
 }));
 vi.mock('../../../src/system/process.js', () => ({
   runProcess: vi.fn(),
-  runStreamingProcess: vi.fn(),
+  runStreamingProcess: vi.fn(() => Promise.resolve({ stderr: '', stdout: '' })),
 }));
 
 it('keeps an active job on its starting pair and uses a saved pair for the next queued job, including Codex arguments and stored metadata', async () => {

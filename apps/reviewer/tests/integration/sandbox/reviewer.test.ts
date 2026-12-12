@@ -8,7 +8,7 @@ import { runProcess, runStreamingProcess } from '../../../src/system/process.js'
 
 vi.mock('../../../src/system/process.js', () => ({
   runProcess: vi.fn(),
-  runStreamingProcess: vi.fn(),
+  runStreamingProcess: vi.fn(() => Promise.resolve({ stderr: '', stdout: '' })),
 }));
 
 const temporaryDirectories: string[] = [];
@@ -31,56 +31,10 @@ describe('SandboxReviewer', () => {
   ])(
     'uses $model/$effort for execution and metadata while staging shared resources',
     async ({ modelSettings, model, effort }) => {
-      const root = mkdtempSync(join(tmpdir(), 'leverframe-reviewer-'));
-      temporaryDirectories.push(root);
-      const resourcesDirectory = join(root, 'image-resources');
-      const jobDirectory = join(root, 'shared', 'jobs', '42');
-      mkdirSync(resourcesDirectory, { recursive: true });
-      writeFileSync(join(resourcesDirectory, 'review-prompt.md'), 'Review carefully.\n');
-      writeFileSync(join(resourcesDirectory, 'review-schema.json'), '{"type":"object"}\n');
-
-      vi.mocked(runProcess).mockImplementation((_command, arguments_) => {
-        if (arguments_[0] === 'version') {
-          return Promise.resolve({ stderr: '', stdout: 'sbx version: v0.39.0 test\n' });
-        }
-        if (arguments_[0] === 'exec' && arguments_.includes('cat')) {
-          return Promise.resolve({
-            stderr: '',
-            stdout: '{"findings":[],"limitations":[],"summary":"No defects.","tests_run":[]}',
-          });
-        }
-        if (arguments_.includes('rev-parse')) {
-          return Promise.resolve({ stderr: '', stdout: `${'b'.repeat(40)}\n` });
-        }
-        return Promise.resolve({ stderr: '', stdout: '' });
-      });
-
-      const reviewer = new SandboxReviewer({
-        model: 'gpt-5.6-luna',
-        reasoningEffort: 'medium',
-        resourcesDirectory,
-        sandboxTemplate: `leverframe-review-sandbox:sha256-${'a'.repeat(64)}`,
-        traceStore: new ExecutionTraceStore(join(root, 'shared', 'jobs')),
-      });
-      const prepared: Array<{ prompt: string; schema: string; model: string; reasoning: string }> =
-        [];
+      const { reviewer, request, jobDirectory, prepared } = makeReview();
       await reviewer.review({
+        ...request,
         ...(modelSettings === undefined ? {} : { modelSettings }),
-        baseRef: 'main',
-        baseSha: 'a'.repeat(40),
-        cloneUrl: 'https://github.com/owner/repository.git',
-        headSha: 'b'.repeat(40),
-        installationToken: 'installation-token',
-        attempt: 1,
-        jobDirectory,
-        jobId: 42,
-        pullRequestNumber: 7,
-        repository: 'owner/repository',
-        reviewBaseSha: 'a'.repeat(40),
-        reviewMode: 'full',
-        signal: new AbortController().signal,
-        title: 'Test pull request',
-        onPromptPrepared: (snapshot) => prepared.push(snapshot),
       });
       expect(prepared[0]).toMatchObject({
         model,
@@ -135,4 +89,75 @@ describe('SandboxReviewer', () => {
       expect(typeof codexCall?.[2]?.onStdout).toBe('function');
     },
   );
+
+  it.each([
+    ['401 Unauthorized from upstream', 'Codex exited', 'Codex authentication failed'],
+    [undefined, 'Please run codex login', 'Codex authentication failed'],
+    [undefined, 'Sandbox timed out', 'Sandbox timed out'],
+  ])(
+    'explains login failures without masking other errors (%s, %s)',
+    async (event, error, expected) => {
+      const { reviewer, request } = makeReview();
+      vi.mocked(runStreamingProcess).mockImplementationOnce((_command, _args, options) => {
+        if (event) {
+          options?.onStdout?.(JSON.stringify({ type: 'turn.failed', error: { message: event } }));
+        }
+        return Promise.reject(new Error(error));
+      });
+      await expect(reviewer.review(request)).rejects.toThrow(expected);
+    },
+  );
 });
+
+function makeReview() {
+  const root = mkdtempSync(join(tmpdir(), 'leverframe-reviewer-'));
+  temporaryDirectories.push(root);
+  const resourcesDirectory = join(root, 'image-resources');
+  const jobDirectory = join(root, 'shared', 'jobs', '42');
+  mkdirSync(resourcesDirectory, { recursive: true });
+  writeFileSync(join(resourcesDirectory, 'review-prompt.md'), 'Review carefully.\n');
+  writeFileSync(join(resourcesDirectory, 'review-schema.json'), '{"type":"object"}\n');
+
+  vi.mocked(runProcess).mockImplementation((_command, arguments_) => {
+    if (arguments_[0] === 'version') {
+      return Promise.resolve({ stderr: '', stdout: 'sbx version: v0.39.0 test\n' });
+    }
+    if (arguments_[0] === 'exec' && arguments_.includes('cat')) {
+      return Promise.resolve({
+        stderr: '',
+        stdout: '{"findings":[],"limitations":[],"summary":"No defects.","tests_run":[]}',
+      });
+    }
+    if (arguments_.includes('rev-parse')) {
+      return Promise.resolve({ stderr: '', stdout: `${'b'.repeat(40)}\n` });
+    }
+    return Promise.resolve({ stderr: '', stdout: '' });
+  });
+
+  const reviewer = new SandboxReviewer({
+    model: 'gpt-5.6-luna',
+    reasoningEffort: 'medium',
+    resourcesDirectory,
+    sandboxTemplate: `leverframe-review-sandbox:sha256-${'a'.repeat(64)}`,
+    traceStore: new ExecutionTraceStore(join(root, 'shared', 'jobs')),
+  });
+  const prepared: Array<{ prompt: string; schema: string; model: string; reasoning: string }> = [];
+  const request: Parameters<SandboxReviewer['review']>[0] = {
+    baseRef: 'main',
+    baseSha: 'a'.repeat(40),
+    cloneUrl: 'https://github.com/owner/repository.git',
+    headSha: 'b'.repeat(40),
+    installationToken: 'installation-token',
+    attempt: 1,
+    jobDirectory,
+    jobId: 42,
+    pullRequestNumber: 7,
+    repository: 'owner/repository',
+    reviewBaseSha: 'a'.repeat(40),
+    reviewMode: 'full',
+    signal: new AbortController().signal,
+    title: 'Test pull request',
+    onPromptPrepared: (snapshot) => prepared.push(snapshot),
+  };
+  return { reviewer, request, jobDirectory, prepared };
+}

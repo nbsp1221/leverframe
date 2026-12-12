@@ -7,6 +7,7 @@ const MAX_RAW_EVENT_BYTES = 1024 * 1024;
 export class CodexExecutionRecorder {
   readonly #commandStarts = new Map<string, { command: string; startedAt: number }>();
   #buffer = '';
+  #lastFailure: string | undefined;
   #droppingOversizedLine = false;
   #heartbeat: NodeJS.Timeout | undefined;
   #malformedNoticeWritten = false;
@@ -19,6 +20,10 @@ export class CodexExecutionRecorder {
     readonly attempt: number,
   ) {
     this.#append({ type: 'attempt_started' });
+  }
+
+  get lastFailure(): string | undefined {
+    return this.#lastFailure;
   }
 
   start(): void {
@@ -115,9 +120,10 @@ export class CodexExecutionRecorder {
     }
     if (type === 'turn.failed' || type === 'error') {
       this.#completeOrphanCommands('failed');
+      this.#lastFailure = errorMessage(event.error) ?? errorMessage(event.message);
       this.#append({
         type: 'turn_failed',
-        message: errorMessage(event.error) ?? errorMessage(event.message) ?? 'Codex turn failed.',
+        message: this.#lastFailure ?? 'Codex turn failed.',
       });
       return;
     }
