@@ -213,7 +213,7 @@ describe('versioned reviewer API contracts', () => {
   });
 
   it('counts each published discovery once and only advances evidence on successful follow-ups', async () => {
-    const { database } = await fixture();
+    const { database, url } = await fixture();
     const fingerprint = findingFingerprint(result.findings[0]!);
 
     const read = () =>
@@ -257,6 +257,8 @@ describe('versioned reviewer API contracts', () => {
     expect(read().findings).toMatchObject([
       { state: 'fixed', latest: { id: 5, evidence: 'evidence 5' } },
     ]);
+    const detail = reviewDetailSchema.parse(await (await fetch(url + '/api/v1/reviews/2')).json());
+    expect(detail.artifact.findings[0]?.state).toBe('fixed');
     add(7);
     expect(read().findings).toMatchObject([
       { state: 'still_present', first: { id: 2 }, latest: { id: 7 } },

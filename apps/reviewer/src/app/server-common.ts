@@ -229,9 +229,14 @@ export function detailResponse(c: Context, database: JobDatabase, id: number) {
   const artifact = database.getReviewArtifact(id);
   const lifecycle = artifact?.result;
   const known = new Map(
-    database
-      .getReviewFindings(job.repository, job.pullRequestNumber)
-      .map((finding) => [finding.fingerprint, finding]),
+    lifecycle?.findings.length
+      ? database.analytics
+          .observationsForPR(job.repository, job.pullRequestNumber)
+          .map(
+            (finding) =>
+              [finding.fingerprint, finding.state === 'pending' ? 'open' : finding.state] as const,
+          )
+      : [],
   );
   const threadStatuses = new Map(
     database
@@ -254,7 +259,7 @@ export function detailResponse(c: Context, database: JobDatabase, id: number) {
         code_path: finding.code_path,
         file: finding.file,
         line: finding.line,
-        state: known.get(fingerprint)?.state.toLowerCase() ?? null,
+        state: known.get(fingerprint) ?? null,
         thread_resolution:
           threadStatus === undefined
             ? null

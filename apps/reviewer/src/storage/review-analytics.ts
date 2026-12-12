@@ -22,6 +22,17 @@ type Job = Pick<
   selected: number;
 };
 
+type ObservationJob = Pick<
+  Job,
+  | 'repository'
+  | 'pull_request_number'
+  | 'state'
+  | 'published_review_id'
+  | 'id'
+  | 'head_sha'
+  | 'started_at'
+>;
+
 function duration(job: Job) {
   if (!job.review_started_at || !job.review_completed_at) {
     return null;
@@ -34,9 +45,9 @@ function duration(job: Job) {
 // selected PRs, including observations outside the selected discovery window.
 function observe(
   findings: Map<string, ObservedFinding>,
-  job: Job,
+  job: ObservationJob,
   result: ReviewResult,
-  until: string,
+  until?: string,
 ) {
   const { repository, pull_request_number, id, head_sha: sha } = job;
 
@@ -57,7 +68,7 @@ function observe(
     const fingerprint = findingFingerprint(item);
     const known = findings.get(key(fingerprint));
     const observation = { id, sha, evidence: item.evidence };
-    if (!known && job.started_at < until) {
+    if (!known && (until === undefined || job.started_at < until)) {
       const { severity, title, file, line } = item;
       findings.set(key(fingerprint), {
         repository,
@@ -111,6 +122,26 @@ export class ReviewAnalyticsRepository {
         usage:
           row.usage_json === null ? null : usageSchema.parse(JSON.parse(String(row.usage_json))),
       }));
+  }
+
+  observationsForPR(repository: string, number: number) {
+    const jobs = this.database
+      .prepare(`
+      SELECT id, repository, pull_request_number, head_sha, state, published_review_id,
+        COALESCE(review_started_at,created_at) started_at
+      FROM review_jobs WHERE repository=? AND pull_request_number=?
+        AND (state='DONE' OR published_review_id IS NOT NULL)
+      ORDER BY started_at,id
+    `)
+      .all(repository, number) as ObservationJob[];
+    const findings = new Map<string, ObservedFinding>();
+    for (const job of jobs) {
+      const result = this.reviews.getReviewArtifact(job.id)?.result;
+      if (result) {
+        observe(findings, job, result);
+      }
+    }
+    return [...findings.values()];
   }
 
   read(
