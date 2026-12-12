@@ -125,7 +125,6 @@ describe('ReviewWorker Check Run start recovery', () => {
         },
       );
       const review = vi.fn().mockResolvedValue({
-        path: join(directory, 'review-result.json'),
         result: { findings: [], limitations: [], summary: 'No defects', tests_run: [] },
         reviewMode: 'full',
         reviewableLines: new Map(),

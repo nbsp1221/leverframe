@@ -5,13 +5,10 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
   contextResponseSchema,
-  evaluationWriteResponseSchema,
-  evaluationsResponseSchema,
   reviewAnalyticsSchema,
   reviewDetailSchema,
   reviewExecutionSnapshotSchema,
   reviewListResponseSchema,
-  reviewMetricsResponseSchema,
   statusResponseSchema,
 } from '@repo/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -36,12 +33,6 @@ const config = {
   reasoningEffort: 'low' as const,
   resourcesDirectory: '/unused',
   sandboxTemplate: `leverframe-review-sandbox:sha256-${'a'.repeat(64)}`,
-  development: {
-    model: 'development-model',
-    commitSkillDirectory: '/agent-skills/commit',
-    createPrSkillDirectory: '/agent-skills/create-pr',
-    verificationCommand: 'pnpm check',
-  },
 };
 const result = {
   coverage: {
@@ -259,9 +250,16 @@ describe('versioned reviewer API contracts', () => {
     ]);
     const detail = reviewDetailSchema.parse(await (await fetch(url + '/api/v1/reviews/2')).json());
     expect(detail.artifact.findings[0]?.state).toBe('fixed');
-    add(7);
+    const history = database.findPreviousCompletedReview({ ...database.getReviewJob(6)!, id: 7 });
+    expect(history?.headSha).toBe('5'.repeat(40));
+    expect(history?.result.finding_updates).toMatchObject([{ fingerprint, status: 'fixed' }]);
+    add(7, 'still_present');
     expect(read().findings).toMatchObject([
-      { state: 'still_present', first: { id: 2 }, latest: { id: 7 } },
+      { state: 'still_present', first: { id: 2 }, latest: { id: 7, evidence: 'evidence 7' } },
+    ]);
+    add(8);
+    expect(read().findings).toMatchObject([
+      { state: 'still_present', first: { id: 2 }, latest: { id: 8 } },
     ]);
   });
 
@@ -273,23 +271,6 @@ describe('versioned reviewer API contracts', () => {
     expect(parsed.overall).toBe('unknown');
     expect(parsed.worker.status).toBe('unknown');
     expect(parsed.sandbox.status).toBe('unknown');
-  });
-
-  it('reports bounded review execution metrics with explicit sample sizes', async () => {
-    const { url } = await fixture();
-    const response = await fetch(`${url}/api/v1/reviews/metrics`);
-    expect(response.status).toBe(200);
-    const metrics = reviewMetricsResponseSchema.parse(await response.json());
-    expect(metrics).toEqual({
-      terminal_window_size: 50,
-      terminal_sample_size: 1,
-      completed_sample_size: 1,
-      failed_sample_size: 0,
-      duration_sample_size: 0,
-      average_duration_ms: null,
-      median_duration_ms: null,
-      failure_rate: 0,
-    });
   });
 
   it('exposes a pull request title in list and detail responses before claiming the job', async () => {
@@ -355,7 +336,7 @@ describe('versioned reviewer API contracts', () => {
     expect(body).not.toContain('id: 1');
   });
 
-  it('lists stable page-20 results and validates detail/evaluation/context contracts', async () => {
+  it('lists stable page-20 results and validates detail and context contracts', async () => {
     const { url, database, job } = await fixture();
     for (let number = 2; number <= 22; number += 1) {
       database.enqueuePullRequest({
@@ -441,26 +422,6 @@ describe('versioned reviewer API contracts', () => {
       await (await fetch(`${url}/api/v1/reviews/${job.id}/findings/${fingerprint}/context`)).json(),
     );
     expect(context.source).toBe('stored_evidence');
-    const saved = evaluationWriteResponseSchema.parse(
-      await (
-        await fetch(`${url}/api/v1/reviews/${job.id}/evaluation`, {
-          method: 'PUT',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            verdict: 'useful',
-            rationale: 'looks good',
-            expected_previous_id: null,
-          }),
-        })
-      ).json(),
-    );
-    expect(saved.current?.verdict).toBe('useful');
-    expect(
-      evaluationsResponseSchema.parse(
-        await (await fetch(`${url}/api/v1/reviews/${job.id}/evaluations`)).json(),
-      ).review.current?.verdict,
-    ).toBe('useful');
-    expect((await fetch(`${url}/api/v1/reviews/999999`)).status).toBe(404);
   });
 
   it('can sort completed runs by completion time rather than creation time', async () => {
@@ -506,131 +467,10 @@ describe('versioned reviewer API contracts', () => {
     expect(sorted.items[1]?.id).toBe(newer.id);
   });
 
-  it('returns contract errors for malformed JSON and invalid withdraw revisions', async () => {
-    const { url, job } = await fixture();
-    const malformed = await fetch(`${url}/api/v1/reviews/${job.id}/evaluation`, {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: '{',
-    });
-    expect(malformed.status).toBe(422);
-    await expect(malformed.json()).resolves.toMatchObject({ code: 'INVALID_REQUEST' });
-    const invalidWithdraw = await fetch(`${url}/api/v1/reviews/${job.id}/evaluation`, {
-      method: 'DELETE',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ expected_previous_id: 'bad' }),
-    });
-    expect(invalidWithdraw.status).toBe(422);
-    await expect(invalidWithdraw.json()).resolves.toMatchObject({ code: 'INVALID_REQUEST' });
-    const missingWithdrawBody = await fetch(`${url}/api/v1/reviews/${job.id}/evaluation`, {
-      method: 'DELETE',
-    });
-    expect(missingWithdrawBody.status).toBe(422);
-    await expect(missingWithdrawBody.json()).resolves.toMatchObject({ code: 'INVALID_REQUEST' });
-    const malformedWithdraw = await fetch(`${url}/api/v1/reviews/${job.id}/evaluation`, {
-      method: 'DELETE',
-      headers: { 'content-type': 'application/json' },
-      body: '{',
-    });
-    expect(malformedWithdraw.status).toBe(422);
-    const set = evaluationWriteResponseSchema.parse(
-      await (
-        await fetch(`${url}/api/v1/reviews/${job.id}/evaluation`, {
-          method: 'PUT',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ verdict: 'mixed', expected_previous_id: null }),
-        })
-      ).json(),
-    );
-    if (set.current === null) {
-      throw new Error('evaluation was not created');
-    }
-    const withdrawn = await fetch(`${url}/api/v1/reviews/${job.id}/evaluation`, {
-      method: 'DELETE',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ expected_previous_id: set.current?.id }),
-    });
-    expect(withdrawn.status).toBe(200);
-    const evaluations = evaluationsResponseSchema.parse(
-      await (await fetch(`${url}/api/v1/reviews/${job.id}/evaluations`)).json(),
-    );
-    expect(evaluations.review.current).toBeNull();
-    expect(evaluations.review.history[0]?.action).toBe('withdraw');
-  });
-
-  it('enforces target-specific verdicts and supports lost-response recovery', async () => {
-    const { url, job } = await fixture();
-    const finding = result.findings[0];
-    if (finding === undefined) {
-      throw new Error('fixture finding is missing');
-    }
-    const fingerprint = findingFingerprint(finding);
-
-    const invalidReviewVerdict = await fetch(`${url}/api/v1/reviews/${job.id}/evaluation`, {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ verdict: 'false_positive', expected_previous_id: null }),
-    });
-    expect(invalidReviewVerdict.status).toBe(422);
-    await expect(invalidReviewVerdict.json()).resolves.toMatchObject({ code: 'INVALID_VERDICT' });
-
-    const invalidFindingVerdict = await fetch(
-      `${url}/api/v1/reviews/${job.id}/findings/${fingerprint}/evaluation`,
-      {
-        method: 'PUT',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ verdict: 'useful', expected_previous_id: null }),
-      },
-    );
-    expect(invalidFindingVerdict.status).toBe(422);
-    await expect(invalidFindingVerdict.json()).resolves.toMatchObject({
-      code: 'INVALID_VERDICT',
-    });
-
-    const firstWrite = await fetch(`${url}/api/v1/reviews/${job.id}/evaluation`, {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        verdict: 'useful',
-        rationale: 'Human approved this evaluation.',
-        expected_previous_id: null,
-      }),
-    });
-    expect(firstWrite.status).toBe(200);
-
-    const recovered = evaluationsResponseSchema.parse(
-      await (await fetch(`${url}/api/v1/reviews/${job.id}/evaluations`)).json(),
-    );
-    expect(recovered.review.current).toMatchObject({
-      verdict: 'useful',
-      rationale: 'Human approved this evaluation.',
-    });
-    expect(recovered.review.history).toHaveLength(1);
-
-    const unsafeRetry = await fetch(`${url}/api/v1/reviews/${job.id}/evaluation`, {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        verdict: 'useful',
-        rationale: 'Human approved this evaluation.',
-        expected_previous_id: null,
-      }),
-    });
-    expect(unsafeRetry.status).toBe(409);
-    await expect(unsafeRetry.json()).resolves.toMatchObject({
-      code: 'STALE_EVALUATION',
-      details: { id: recovered.review.current?.id },
-    });
-    const afterRetry = evaluationsResponseSchema.parse(
-      await (await fetch(`${url}/api/v1/reviews/${job.id}/evaluations`)).json(),
-    );
-    expect(afterRetry.review.history).toHaveLength(1);
-  });
-
-  it('excludes a valid-but-tampered artifact from findings and needs-evaluation', () => {
+  it('excludes a valid-but-tampered artifact from findings', () => {
     const root = mkdtempSync(join(tmpdir(), 'leverframe-api-tamper-'));
     const path = join(root, 'state.sqlite');
-    const database = new JobDatabase(path, { dataRoot: root });
+    const database = new JobDatabase(path);
     database.enqueuePullRequest({
       action: 'opened',
       deliveryId: 'tamper-delivery',
@@ -653,9 +493,7 @@ describe('versioned reviewer API contracts', () => {
       .prepare('UPDATE review_artifacts SET result_json=? WHERE job_id=?')
       .run(JSON.stringify({ ...result, summary: 'tampered but valid JSON' }), job.id);
     tamper.close();
-    const reopened = new JobDatabase(path, { dataRoot: root });
-    const list = reopened.listReviewJobs({ page: 1, evaluation: 'needs_evaluation' });
-    expect(list.totalItems).toBe(0);
+    const reopened = new JobDatabase(path);
     const row = reopened.listReviewJobs({ page: 1 }).items[0];
     expect(row?.findingsCount).toBe(0);
     expect(row?.highestSeverity).toBeUndefined();

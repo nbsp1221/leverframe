@@ -6,7 +6,7 @@ import { loadServerConfig } from '../../../src/app/config.js';
 
 const sandboxTemplate = `leverframe-review-sandbox:sha256-${'a'.repeat(64)}`;
 
-const models = { REVIEW_MODEL: 'review-model', DEVELOPMENT_MODEL: 'development-model' };
+const models = { REVIEW_MODEL: 'review-model' };
 
 describe('server configuration', () => {
   it('derives cohesive state paths from one data directory', () => {
@@ -29,7 +29,6 @@ describe('server configuration', () => {
       jobsDirectory: '/workspace/.leverframe/jobs',
       githubAppName: 'example-leverframe-app',
       model: 'review-model',
-      development: { model: 'development-model' },
       port: 6571,
       uiBaseUrl: 'https://leverframe.retn0.dev',
       webhookUrl: 'https://github.example.com/webhooks/github',
@@ -56,7 +55,6 @@ describe('server configuration', () => {
     const resourcesDirectory = mkdtempSync(join(tmpdir(), 'leverframe-resources-'));
     mkdirSync(resourcesDirectory, { recursive: true });
     writeFileSync(join(resourcesDirectory, 'review-prompt.md'), 'Review the change.\n');
-    writeFileSync(join(resourcesDirectory, 'review-schema.json'), '{"type":"object"}\n');
 
     try {
       expect(
@@ -78,8 +76,6 @@ describe('server configuration', () => {
   it('fails startup when a required review resource is missing', () => {
     const resourcesDirectory = mkdtempSync(join(tmpdir(), 'leverframe-resources-'));
     try {
-      writeFileSync(join(resourcesDirectory, 'review-prompt.md'), 'Review the change.\n');
-
       expect(() =>
         loadServerConfig({
           ...models,
@@ -89,7 +85,7 @@ describe('server configuration', () => {
           GITHUB_ALLOWED_OWNER_ID: '42',
           GITHUB_APP_NAME: 'example-leverframe-app',
         }),
-      ).toThrow(/review-schema\.json/);
+      ).toThrow(/review-prompt\.md/);
     } finally {
       rmSync(resourcesDirectory, { force: true, recursive: true });
     }
@@ -109,19 +105,6 @@ describe('server configuration', () => {
     ).toThrow(/model/);
   });
 
-  it('does not require development settings for reviews', () => {
-    const config = loadServerConfig({
-      APP_UI_BASE_URL: 'https://leverframe.example.com',
-      GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
-      GITHUB_ALLOWED_OWNER_ID: '42',
-      GITHUB_APP_NAME: 'example-leverframe-app',
-      REVIEW_SANDBOX_TEMPLATE: sandboxTemplate,
-      REVIEW_MODEL: models.REVIEW_MODEL,
-      DEVELOPMENT_VERIFICATION_COMMAND: ' ',
-    });
-    expect(config.development).toBeUndefined();
-  });
-
   it('defaults to high reasoning', () => {
     expect(
       loadServerConfig({
@@ -136,37 +119,6 @@ describe('server configuration', () => {
       model: models.REVIEW_MODEL,
       reasoningEffort: 'high',
     });
-  });
-
-  it('enables development for the GitHub App repository catalog with conservative defaults', () => {
-    expect(
-      loadServerConfig({
-        ...models,
-        APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
-        GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
-        GITHUB_ALLOWED_OWNER_ID: '42',
-        GITHUB_APP_NAME: 'example-leverframe-app',
-        REVIEW_SANDBOX_TEMPLATE: sandboxTemplate,
-      }).development,
-    ).toEqual({
-      model: models.DEVELOPMENT_MODEL,
-      commitSkillDirectory: '/agent-skills/commit',
-      createPrSkillDirectory: '/agent-skills/create-pr',
-      verificationCommand: 'pnpm check',
-    });
-  });
-
-  it('rejects malformed development configuration without a compatibility fallback', () => {
-    const environment = {
-      ...models,
-      APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
-      GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
-      GITHUB_ALLOWED_OWNER_ID: '42',
-      GITHUB_APP_NAME: 'example-leverframe-app',
-      REVIEW_SANDBOX_TEMPLATE: sandboxTemplate,
-      DEVELOPMENT_VERIFICATION_COMMAND: '   ',
-    };
-    expect(() => loadServerConfig(environment)).toThrow();
   });
 
   it('rejects unsupported reasoning effort instead of silently falling back', () => {

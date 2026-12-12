@@ -20,7 +20,6 @@ const job: ReviewJob = {
   publishedReviewId: undefined,
   pullRequestNumber: 9,
   repository: 'example/project',
-  resultPath: undefined,
   state: 'REVIEWING',
 };
 

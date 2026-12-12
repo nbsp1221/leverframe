@@ -1,9 +1,7 @@
 const returnKeys = [
   'query',
   'status',
-  'evaluation',
   'page',
-  'fixture',
   'view',
   'repo',
   'model',

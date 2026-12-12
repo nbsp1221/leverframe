@@ -82,7 +82,7 @@ A **Code path** finding explains the defect directly from the code. If execution
 | No review appears                                             | Check the repository installation, owner ID, draft state and the latest webhook delivery in GitHub. Confirm the public proxy targets port 6573.                                                          |
 | Missing models, authentication failure or exhausted allowance | Check the sandbox login and account access, then see [model settings](#code-review-model-settings). A visible model does not guarantee available capacity.                                               |
 
-`GET /healthz` reports the local worker, sandbox runtime and database checks. `GET /api/v1/status` includes the local GitHub registration state and enabled workspace features. Neither confirms a repository installation or successful model inference.
+`GET /healthz` reports the local worker, sandbox runtime and database checks. `GET /api/v1/status` includes the local GitHub registration state. Neither confirms a repository installation or successful model inference.
 
 ## Architecture
 
@@ -92,10 +92,12 @@ The reviewer in `apps/reviewer` handles GitHub events, job state, sandbox execut
 apps/reviewer/src/
 ├─ cli.ts       composition root and executable entry point
 ├─ app/         configuration and HTTP server
+├─ execution/   Codex events, usage, and bounded execution traces
 ├─ github/      GitHub App credentials, API, manifest, and webhooks
 ├─ jobs/        durable state, commands, and review orchestration
 ├─ review/      review policy, results, history, and publication rules
 ├─ sandbox/     disposable Codex execution and recovery
+├─ storage/     SQLite jobs, artifacts, finding history, and settings
 └─ system/      operating-system process boundary
 ```
 
@@ -115,7 +117,7 @@ Docker Compose provides a reproducible Leverframe process, health reporting, and
 
 Compose runs two independently healthy services: the reviewer API listens on internal port `6571`, and the Next.js web app listens on internal port `6572`. Only Next.js (`WEB_PORT=6572`) and the webhook-only listener (`WEBHOOK_PORT=6573`) have host bindings, both loopback-only by default. The reviewer API stays inside the Compose network; set the corresponding `*_BIND_ADDRESS` values only when the deployment boundary requires it.
 
-Next.js forwards API requests through a Route Handler and setup and documentation requests through built-in rewrites in development and production. The API handler completes uploads before forwarding and retains the 1 MiB request limit, with 32 MiB allowed for connector results. Caddy is optional: direct private-network access to Next.js uses the same routes. Set `APP_UI_BASE_URL` to the browser-facing origin, including its scheme and port, so browser write checks use the external address rather than the internal HTTP hop.
+Next.js forwards API requests through a Route Handler and setup and documentation requests through built-in rewrites in development and production. The API handler completes uploads before forwarding and retains the 1 MiB request limit. Caddy is optional: direct private-network access to Next.js uses the same routes. Set `APP_UI_BASE_URL` to the browser-facing origin, including its scheme and port, so browser write checks use the external address rather than the internal HTTP hop.
 
 Rewrites are compiled at build time: non-Docker builds must receive `REVIEWER_INTERNAL_URL` when running `pnpm build`; the Docker build defaults it to `http://reviewer:6571`. Changing that internal destination requires rebuilding the web app. When running the reviewer outside Compose, set `GITHUB_WEBHOOK_PORT` to enable the separate webhook-only listener.
 
@@ -123,11 +125,11 @@ The web service is intentionally not blocked on reviewer health, so it can show 
 
 Runtime state stays with the checkout in `.leverframe/`; no root-owned directory or system-wide application path is required. Only the reviewer mounts the data directory, sandbox CLI/configuration, and sandbox daemon state. The data directory is mounted at the same absolute path because the host `sandboxd` daemon must be able to resolve per-job anchor and resource paths created by the reviewer container. The web container receives no GitHub credentials, sandbox mounts, or data volume. Private repository contents are still cloned only inside the disposable Sandbox.
 
-This MVP intentionally has no application-level authentication. Keep the UI, API, and setup flow behind an operator-controlled private network such as Tailscale; anyone who can reach them can read review artifacts and change evaluations. The public GitHub host must target the webhook-only listener, which accepts only `POST /webhooks/github` and returns 404 for every other method or path. Never target the private reviewer API or Next.js from that public host. The listener enforces this boundary without requiring path rules in a reverse proxy.
+This MVP intentionally has no application-level authentication. Keep the UI, API, and setup flow behind an operator-controlled private network such as Tailscale; anyone who can reach them can read review artifacts and change review settings. The public GitHub host must target the webhook-only listener, which accepts only `POST /webhooks/github` and returns 404 for every other method or path. Never target the private reviewer API or Next.js from that public host. The listener enforces this boundary without requiring path rules in a reverse proxy.
 
 ## Code review model settings
 
-Open **Settings → Code review bot**, or use **Review settings** from the review list, to save the model and reasoning effort for automatic reviews across all repositories. The change applies when a review execution starts, including queued work; already running reviews keep their original settings. Connected computer conversations and agent development settings are unaffected.
+Open **Review settings** in the header to save the model and reasoning effort for automatic reviews across all repositories. The change applies when a review execution starts, including queued work; already running reviews keep their original settings.
 
 At startup the reviewer reads visible models and supported reasoning levels from `codex debug models` in the disposable preflight sandbox. Restart the reviewer to refresh the list. If discovery fails, existing settings remain effective and editing is disabled until a successful restart. When a model requires a newer CLI, install an updated sandbox template and recreate the reviewer with the new `REVIEW_SANDBOX_TEMPLATE`.
 
@@ -135,7 +137,7 @@ The private `GET /api/v1/settings/reviews` endpoint returns the effective pair a
 
 ## Review dashboard
 
-Open **Overview** to check review volume, token usage and PRs needing attention. Filter by repository, model and date range. Switch between KST and UTC or change the end date to inspect earlier periods. Select a day, repository or model to find the contributing runs. Use **PR history** to compare the initial evidence with the latest observation. **Runs** links to execution details, logs and optional feedback.
+Open **Overview** to check review volume, token usage and PRs needing attention. Filter by repository, model and date range. Switch between KST and UTC or change the end date to inspect earlier periods. Select a day, repository or model to find the contributing runs. Use **PR history** to compare the initial evidence with the latest observation. **Runs** links to execution details, logs and the checks supporting each finding.
 
 - Each job counts once. A reviewed PR has at least one completed job during the selected period. Median duration uses completed jobs with recorded start and completion times.
 - Token totals include input and output from every recorded Codex attempt, including retries. Cached input and reasoning output are already included. Cache writes are listed separately. Partial attempts contribute only reported turns. Historical runs without usage show a dash. These figures measure processing volume and do not indicate remaining subscription allowance.
@@ -143,7 +145,7 @@ Open **Overview** to check review volume, token usage and PRs needing attention.
 
 ## Review API
 
-The web UI and external tools use the same versioned review API and evaluation revisions. Leverframe does not provide a separate agent API or run an approval workflow. An external agent can inspect a completed review, propose judgments to a human, and use the documented evaluation endpoints after the human approves the result.
+Use the same private endpoints as the dashboard. List runs with `GET /api/v1/reviews`, read a run with `GET /api/v1/reviews/{reviewId}`, and inspect its trace with `GET /api/v1/reviews/{reviewId}/execution`. The host links checks to observed commands and exit codes. The model supplies the revision, interpretation and expected behavior. A check can have a recorded exit code even when the display trace has reached its limit.
 
 Use `GET /api/v1/reviews/analytics` with UTC timestamps `from` (inclusive) and `until` (exclusive), up to 31 days apart. Runs use review start time when available and creation time otherwise. For discovery counts, include only findings whose `first.id` belongs to the selected runs. The response also includes older unresolved findings on those PRs.
 
@@ -154,10 +156,6 @@ The private deployment serves three views of the same contract:
 - `/llms.txt` for LLM-friendly Markdown generated from the OpenAPI document
 
 The Scalar browser bundle is version-pinned and served by Leverframe itself. The documentation UI does not depend on a remote script, external fonts, telemetry, or Scalar registry requests at runtime.
-
-A write client should read `GET /api/v1/reviews/{reviewId}/evaluations`, pass the current revision as `expected_previous_id`, and handle `409 STALE_EVALUATION` by presenting the newer revision for renewed human review. If a response is lost, read the history again instead of blindly repeating the write. Evaluation history is append-only, and withdrawals add a revision rather than deleting prior judgments.
-
-The generated contract documents the complete read and evaluation surface. Review execution, cancellation, retry, authentication, CORS, CLI, and MCP are intentionally outside this API version.
 
 ## Reverse proxy example
 
@@ -180,16 +178,6 @@ api.example.com {
 
 A containerized proxy needs a shared network with the services. A proxy on the host can use their loopback ports instead. The sandbox daemon directory is mounted read-only so a daemon restart can replace its socket.
 
-## Optional development workflow
-
-Reviews run without the development controller, development model, host agent skills, ticket adapter or computer connections. To use the separate development workflow, set `DEVELOPMENT_MODEL` in `.env`. The optional [development Compose file](compose.development.yaml) mounts the host skill directory read-only. Existing development installations must include it on recreation if they use the default commit and PR skill paths.
-
-```sh
-docker compose -f compose.yaml -f compose.development.yaml up -d
-```
-
-Include any local overrides explicitly when passing `-f`. For the optional ticket adapter, also configure its two host paths in `.env` and append `-f compose.multica.yaml` before `up`. The [decision inbox](docs/decision-requests.md) has its own configuration.
-
 ## Template and database upgrades
 
 The reviewer requires Docker Sandboxes 0.39.0 or newer. At service startup it creates and removes a disposable canary using the configured local template, verifies the pinned baseline, sudo, the private Docker Engine, and shared-skill isolation, and starts the review worker only after that preflight succeeds.
@@ -202,21 +190,24 @@ infra/reviewer-sandbox/install.sh
 
 The installer builds for the Docker host's `amd64` or `arm64` architecture, verifies every pinned input while building, loads the image into the local Sandbox template store, removes its temporary archive and Docker build tags, and prints the `REVIEW_SANDBOX_TEMPLATE` value to copy into `.env`. No registry account or package publication is required. Pass an explicit platform such as `linux/arm64` only when cross-building intentionally.
 
-Before an image or schema upgrade, stop only the reviewer so SQLite closes cleanly, copy every `state.sqlite*` file to a timestamped directory, and record checksums. Keep the previous image and Compose file until the upgraded reviewer, web UI, and representative review artifacts have passed smoke tests.
+**This release changes the database format.** The reviewer initializes an empty database and accepts review-only databases with SQLite `user_version` 11. It refuses earlier formats. Changing the version number by hand will leave the schema inconsistent. For a new installation, use an empty data directory.
+
+For an existing installation, let active jobs finish. Keep the old images, Compose file, environment, GitHub App credentials and job files. Stop both services and back up the database before switching versions.
 
 ```sh
 set -a
 . ./.env
 set +a
 backup_directory="${APP_DATA_DIRECTORY}/backups/$(date +%Y%m%d-%H%M%S)"
-docker compose stop reviewer
+docker compose stop web reviewer
 mkdir -p "$backup_directory"
 cp -a "${APP_DATA_DIRECTORY}"/state.sqlite* "$backup_directory"/
 sha256sum "$backup_directory"/state.sqlite* > "$backup_directory/SHA256SUMS"
-docker compose up -d reviewer
 ```
 
-To roll back, stop the reviewer again, verify `SHA256SUMS`, restore the saved `state.sqlite*` files, restore the previous image and Compose file, and then start the reviewer. Migrations 2 and 3 are additive, but the database backup remains the authoritative recovery point; never run a destructive downgrade against the only copy.
+To retain review history, import a copy offline into a separate empty database initialized by the new reviewer. Copy the matching columns of the tables defined in [the review schema](apps/reviewer/src/storage/migrations/index.ts) in dependency order, preserving IDs and content hashes. Verify table counts, artifact hashes, `PRAGMA integrity_check` and `PRAGMA foreign_key_check`. The reviewer reads results from `review_artifacts` only. Import any results that exist only as files before switching. Development tasks, connectors and manual evaluations have no destination in this schema.
+
+With both services stopped, put the verified database in place as a complete SQLite file set. Keep the old database and its sidecar files together in a separate directory. Run `docker compose up -d --build reviewer web` and check health, registration, model settings, review history and representative artifacts. To roll back, stop both services, verify the backup using `sha256sum -c "$backup_directory/SHA256SUMS"`, and restore the complete saved file set with the old images and configuration. Restoring a snapshot discards later writes.
 
 ## Contributing
 

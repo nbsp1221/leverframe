@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { JobDatabase } from '../../../src/jobs/database.js';
 import { type ReviewResult, findingFingerprint } from '../../../src/review/result.js';
 
@@ -68,9 +68,10 @@ describe('JobDatabase', () => {
     database.updateJob({
       id: job.id,
       publishedReviewId: 9012,
-      resultPath: '/tmp/previous-review.json',
       state: 'DONE',
     });
+    const stored = { findings: [], summary: 'Clean', limitations: [], tests_run: [] };
+    database.recordReviewArtifact(job.id, stored);
     database.enqueuePullRequest({
       ...baseJob,
       deliveryId: 'delivery-3',
@@ -83,7 +84,7 @@ describe('JobDatabase', () => {
     }
     expect(database.findPreviousCompletedReview(nextJob)).toEqual({
       headSha: baseJob.headSha,
-      resultPaths: ['/tmp/previous-review.json'],
+      result: { findings: [], finding_updates: [] },
     });
 
     database.close();
@@ -111,57 +112,6 @@ describe('JobDatabase', () => {
     expect(database.claimNextJob()).toBeUndefined();
     expect(database.countJobs()).toBe(3);
     database.close();
-  });
-
-  it('summarizes recent terminal review duration and failure rate with explicit samples', () => {
-    vi.useFakeTimers();
-    const database = new JobDatabase(':memory:');
-    try {
-      const addJob = (number: number, deliveryId: string) => {
-        database.enqueuePullRequest({
-          ...baseJob,
-          deliveryId,
-          headSha: number.toString().padStart(40, '0'),
-          pullRequestNumber: number,
-        });
-        const job = database.claimNextJob();
-        if (job === undefined) {
-          throw new Error('expected review metrics fixture job');
-        }
-        return job;
-      };
-
-      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
-      const fast = addJob(10, 'metrics-fast');
-      database.updateJob({ id: fast.id, state: 'REVIEWING', expectedStates: ['CHECKING_OUT'] });
-      vi.setSystemTime(new Date('2026-01-01T00:01:00.000Z'));
-      database.updateJob({ id: fast.id, state: 'VALIDATING', expectedStates: ['REVIEWING'] });
-      database.updateJob({ id: fast.id, state: 'DONE', expectedStates: ['VALIDATING'] });
-
-      vi.setSystemTime(new Date('2026-01-01T00:02:00.000Z'));
-      const slow = addJob(11, 'metrics-slow');
-      database.updateJob({ id: slow.id, state: 'REVIEWING', expectedStates: ['CHECKING_OUT'] });
-      vi.setSystemTime(new Date('2026-01-01T00:05:00.000Z'));
-      database.updateJob({ id: slow.id, state: 'VALIDATING', expectedStates: ['REVIEWING'] });
-      database.updateJob({ id: slow.id, state: 'DONE', expectedStates: ['VALIDATING'] });
-
-      const failed = addJob(12, 'metrics-failed');
-      database.updateJob({ id: failed.id, state: 'FAILED', expectedStates: ['CHECKING_OUT'] });
-
-      expect(database.getReviewMetrics()).toEqual({
-        terminalWindowSize: 50,
-        terminalSampleSize: 3,
-        completedSampleSize: 2,
-        failedSampleSize: 1,
-        durationSampleSize: 2,
-        averageDurationMs: 120_000,
-        medianDurationMs: 120_000,
-        failureRate: 1 / 3,
-      });
-    } finally {
-      database.close();
-      vi.useRealTimers();
-    }
   });
 
   it('cancels queued work once per lifecycle delivery and can revive the same head', () => {
@@ -269,79 +219,12 @@ describe('JobDatabase', () => {
     database.updateJob({
       id: job.id,
       publishedReviewId: 99,
-      resultPath: '/tmp/result.json',
       state: 'QUEUED',
     });
 
     expect(database.claimNextJob()).toMatchObject({
       publishedReviewId: 99,
-      resultPath: '/tmp/result.json',
     });
-    database.close();
-  });
-
-  it('tracks explicit finding lifecycle updates without inferring fixed from absence', () => {
-    const database = new JobDatabase(':memory:');
-    database.enqueuePullRequest(baseJob);
-    const job = database.claimNextJob();
-    if (job === undefined) {
-      throw new Error('expected a queued job');
-    }
-    const finding: ReviewResult['findings'][number] = {
-      confidence: 'high',
-      evidence: 'The condition is inverted.',
-      explanation: 'A non-owner is allowed.',
-      file: 'src/access.ts',
-      line: 12,
-      severity: 'high',
-      suggested_action: 'Invert the condition.',
-      title: 'Authorization comparison is inverted',
-    };
-    const fingerprint = findingFingerprint(finding);
-    const emptyResult: ReviewResult = {
-      findings: [],
-      limitations: [],
-      summary: 'No new findings.',
-      tests_run: [],
-    };
-
-    database.reconcileFindings({
-      job,
-      previousResult: { ...emptyResult, findings: [finding] },
-      result: {
-        ...emptyResult,
-        finding_updates: [
-          { evidence: 'Still inverted at the moved line.', fingerprint, status: 'still_present' },
-        ],
-      },
-    });
-    expect(database.getReviewFindings(baseJob.repository, baseJob.pullRequestNumber)).toEqual([
-      expect.objectContaining({ fingerprint, state: 'STILL_PRESENT' }),
-    ]);
-
-    database.reconcileFindings({
-      job,
-      previousResult: undefined,
-      result: {
-        ...emptyResult,
-        finding_updates: [
-          { evidence: 'The condition is now correct.', fingerprint, status: 'fixed' },
-          { evidence: 'unknown', fingerprint: '0'.repeat(16), status: 'fixed' },
-        ],
-      },
-    });
-    expect(database.getReviewFindings(baseJob.repository, baseJob.pullRequestNumber)).toEqual([
-      expect.objectContaining({
-        evidence: 'The condition is now correct.',
-        fingerprint,
-        state: 'FIXED',
-      }),
-    ]);
-
-    database.reconcileFindings({ job, previousResult: undefined, result: emptyResult });
-    expect(
-      database.getReviewFindings(baseJob.repository, baseJob.pullRequestNumber)[0]?.state,
-    ).toBe('FIXED');
     database.close();
   });
 
@@ -477,11 +360,6 @@ describe('JobDatabase', () => {
     if (publicationJob === undefined) {
       throw new Error('expected a publication job');
     }
-    database.reconcileFindings({
-      job: publicationJob,
-      previousResult: undefined,
-      result: { ...emptyResult, findings: [finding] },
-    });
     database.updateJob({ id: publicationJob.id, state: 'DONE' });
 
     database.enqueuePullRequest({
@@ -499,11 +377,6 @@ describe('JobDatabase', () => {
         { evidence: 'The comparison now requires the same user.', fingerprint, status: 'fixed' },
       ],
     };
-    database.reconcileFindings({
-      job: resolutionJob,
-      previousResult: { ...emptyResult, findings: [finding] },
-      result: fixedResult,
-    });
     database.recordReviewArtifact(resolutionJob.id, fixedResult);
     database.updateJob({ id: resolutionJob.id, state: 'PUBLISHING' });
     expect(
@@ -531,11 +404,6 @@ describe('JobDatabase', () => {
       finding_updates: [{ evidence: 'Unverified newer evidence.', fingerprint, status: 'fixed' }],
     };
     database.recordReviewArtifact(failedJob.id, failedResult);
-    database.reconcileFindings({
-      job: failedJob,
-      previousResult: fixedResult,
-      result: failedResult,
-    });
     database.updateJob({ id: failedJob.id, state: 'FAILED' });
 
     database.recordGitHubThreadAssociation({

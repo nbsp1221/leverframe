@@ -3,17 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createLeverframeServer } from '../../src/app/server.js';
-import { ConnectorRuntime } from '../../src/connectors/runtime.js';
-import { ConnectorStore } from '../../src/connectors/store.js';
 import { CredentialStore } from '../../src/github/credentials.js';
 import { JobDatabase } from '../../src/jobs/database.js';
-import { createDecisionPreview } from '../fixtures/decision-runtime.js';
 
 const persistentRoot = process.env.LEVERFRAME_PREVIEW_ROOT;
 const root = persistentRoot ?? mkdtempSync(join(tmpdir(), 'leverframe-e2e-'));
 mkdirSync(root, { recursive: true });
-const decisionPreview = createDecisionPreview(join(root, 'decisions.sqlite'));
-const connectors = new ConnectorRuntime(new ConnectorStore(':memory:'), new Map());
 const port = Number(process.env.LEVERFRAME_PREVIEW_PORT ?? '16722');
 const dataRoot = join(root, 'data');
 const credentialsDirectory = join(dataRoot, 'credentials');
@@ -27,7 +22,7 @@ credentials.write({
   webhookSecret: 'e2e-webhook-secret',
 });
 const databasePath = join(dataRoot, 'state.sqlite');
-const database = new JobDatabase(databasePath, { dataRoot });
+const database = new JobDatabase(databasePath);
 const result = {
   coverage: {
     changed_files: ['src/e2e.ts'],
@@ -105,6 +100,32 @@ if (job !== undefined) {
   });
 }
 
+// Exercise the real detail routes, including transitions driven by the event stream.
+if (!persistentRoot) {
+  for (const [id, state] of [
+    [3, 'REVIEWING'],
+    [4, 'CANCELLED'],
+    [5, 'QUEUED'],
+  ] as const) {
+    database.enqueuePullRequest({
+      action: 'opened',
+      deliveryId: 'e2e-' + id,
+      headSha: String(id).repeat(40),
+      installationId: 42,
+      policyVersion: 'e2e-v1',
+      pullRequestNumber: id,
+      pullRequestTitle: 'Review ' + id,
+      repository: 'e2e/activity',
+    });
+    if (state !== 'QUEUED') {
+      const active = database.claimNextJob();
+      if (!active || active.id !== id) {
+        throw new Error('Expected an active review');
+      }
+      database.updateJob({ id, state });
+    }
+  }
+}
 const server = createLeverframeServer(
   {
     allowedOwnerId: 1,
@@ -120,12 +141,6 @@ const server = createLeverframeServer(
     reasoningEffort: 'high',
     resourcesDirectory: fileURLToPath(new URL('../../resources', import.meta.url)),
     sandboxTemplate: `leverframe-review-sandbox:sha256-${'a'.repeat(64)}`,
-    development: {
-      model: 'development-model',
-      commitSkillDirectory: '/agent-skills/commit',
-      createPrSkillDirectory: '/agent-skills/create-pr',
-      verificationCommand: 'pnpm check',
-    },
   },
   database,
   credentials,
@@ -134,12 +149,6 @@ const server = createLeverframeServer(
       { id: 'gpt-6-astra', name: 'GPT-6 Astra', reasoningEfforts: ['high'] },
       { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', reasoningEfforts: ['low', 'high', 'xhigh'] },
     ],
-    decisions: decisionPreview.service,
-    connectors,
-    decisionRegistration: {
-      token: 'e2e-registration-token-not-a-real-secret',
-      resolve: () => Promise.reject(new Error('No live conversations in the fixture')),
-    },
   },
 );
 
@@ -149,9 +158,6 @@ server.listen(port, '127.0.0.1', () => {
 
 function shutdown() {
   server.close(() => {
-    connectors.stop();
-    connectors.store.close();
-    decisionPreview.close();
     database.close();
     if (!persistentRoot) {
       rmSync(root, { recursive: true, force: true });

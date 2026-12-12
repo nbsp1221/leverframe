@@ -29,19 +29,18 @@ test('an earlier save does not clear a newer draft after browser history navigat
     }
     await route.fulfill({ json: { current: original, models: reviewModels } });
   });
-  await page.goto('/en/settings');
-  await page
-    .getByRole('navigation', { name: 'Settings categories', exact: true })
-    .getByRole('link', { name: /^Code Review Bot/ })
-    .click();
+  await page.goto('/en/reviews');
+  await page.getByRole('link', { name: 'Review settings', exact: true }).click();
+  await expect(page).toHaveURL(/\/en\/settings\/reviews/);
   await page.getByLabel('Model', { exact: true }).click();
   await page.getByRole('option', { name: 'GPT-6.1 Sol', exact: true }).click();
   const saving = page.waitForRequest((request) => request.method() === 'PUT');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await saving;
   await page.goBack();
-  await expect(page).toHaveURL(/\/en\/settings(?:\?|$)/);
+  await expect(page).toHaveURL(/\/en\/reviews(?:\?|$)/);
   await page.goForward();
+  await expect(page).toHaveURL(/\/en\/settings\/reviews/);
   await page.getByLabel('Model', { exact: true }).click();
   await page.getByRole('option', { name: 'GPT-6.2 Astra', exact: true }).click();
   const completed = page.waitForResponse((response) => response.request().method() === 'PUT');
@@ -57,30 +56,22 @@ test('preserves an unsaved setting through browser back and forward', async ({ p
   await page.route('**/api/v1/settings/reviews', (route) =>
     route.fulfill({ json: { current: original, models: reviewModels } }),
   );
-  await page.goto('/en/settings');
-  await page
-    .getByRole('navigation', { name: 'Settings categories', exact: true })
-    .getByRole('link', { name: /^Code Review Bot/ })
-    .click();
+  await page.goto('/en/reviews');
+  await page.getByRole('link', { name: 'Review settings', exact: true }).click();
+  await expect(page).toHaveURL(/\/en\/settings\/reviews/);
   await page.getByLabel('Model', { exact: true }).click();
   await page.getByRole('option', { name: 'GPT-6.1 Sol', exact: true }).click();
   await page.goBack();
-  await expect(page).toHaveURL(/\/en\/settings(?:\?|$)/);
+  await expect(page).toHaveURL(/\/en\/reviews(?:\?|$)/);
   await page.goForward();
   await expect(
     page.getByLabel('Model', { exact: true }).locator('[data-slot="select-value"]'),
   ).toHaveText('GPT-6.1 Sol');
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   page.once('dialog', (dialog) => dialog.accept());
-  await page
-    .getByRole('navigation', { name: 'Breadcrumb' })
-    .getByRole('link', { name: 'Settings', exact: true })
-    .click();
-  await expect(page).toHaveURL(/\/en\/settings(?:\?|$)/);
-  await page
-    .getByRole('navigation', { name: 'Settings categories', exact: true })
-    .getByRole('link', { name: /^Code Review Bot/ })
-    .click();
+  await page.getByRole('link', { name: 'Back to work', exact: true }).click();
+  await expect(page).toHaveURL(/\/en\/reviews(?:\?|$)/);
+  await page.getByRole('link', { name: 'Review settings', exact: true }).click();
   await expect(
     page.getByLabel('Model', { exact: true }).locator('[data-slot="select-value"]'),
   ).toHaveText('GPT-6 Astra');
@@ -90,10 +81,10 @@ test('preserves an unsaved setting through browser back and forward', async ({ p
 test('saves a model and reasoning pair through the real API, reloads it, and discards an unsaved edit', async ({
   page,
   request,
-}, testInfo) => {
+}) => {
   await request.put('/api/v1/settings/reviews', { data: original });
   try {
-    await page.goto('/en/reviews?fixture=default');
+    await page.goto('/en/reviews?days=7');
     await page.getByRole('link', { name: 'Review settings', exact: true }).click();
     await expect(page).toHaveURL(/\/en\/settings\/reviews/);
     await expect(
@@ -130,11 +121,8 @@ test('saves a model and reasoning pair through the real API, reloads it, and dis
     await expect(
       page.getByLabel('Reasoning effort', { exact: true }).locator('[data-slot="select-value"]'),
     ).toHaveText('Extra high');
-    if (testInfo.project.name === 'mobile') {
-      await page.getByRole('link', { name: 'Back to settings', exact: true }).click();
-    }
     await page.getByRole('link', { name: 'Back to work', exact: true }).click();
-    await expect(page).toHaveURL(/\/en\/reviews\?fixture=default/);
+    await expect(page).toHaveURL(/\/en\/reviews\?days=7/);
   } finally {
     await request.put('/api/v1/settings/reviews', { data: original });
   }
@@ -204,7 +192,7 @@ test('does not invent settings when loading fails and recovers on retry', async 
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
 });
 
-test('protects an unsaved draft during settings navigation', async ({ page }, testInfo) => {
+test('protects an unsaved draft during settings navigation', async ({ page }) => {
   await page.route('**/api/v1/settings/reviews', (route) =>
     route.fulfill({ json: { current: original, models: reviewModels } }),
   );
@@ -212,12 +200,7 @@ test('protects an unsaved draft during settings navigation', async ({ page }, te
   await page.getByLabel('Model', { exact: true }).click();
   await page.getByRole('option', { name: 'GPT-6.1 Sol', exact: true }).click();
   page.once('dialog', (dialog) => dialog.dismiss());
-  const leave =
-    testInfo.project.name === 'mobile'
-      ? page.getByRole('link', { name: 'Back to settings', exact: true })
-      : page
-          .getByRole('navigation', { name: 'Settings', exact: true })
-          .getByRole('link', { name: 'Connected computers', exact: true });
+  const leave = page.getByRole('link', { name: 'Back to work', exact: true });
   await leave.click();
   await expect(page).toHaveURL(/\/en\/settings\/reviews/);
   await expect(
@@ -225,22 +208,14 @@ test('protects an unsaved draft during settings navigation', async ({ page }, te
   ).toHaveText('GPT-6.1 Sol');
   await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
   await leave.click();
-  if (testInfo.project.name === 'mobile') {
-    await page
-      .getByRole('navigation', { name: 'Settings categories', exact: true })
-      .getByRole('link', { name: /^Connected computers/ })
-      .click();
-  }
-  await expect(
-    page.getByRole('heading', { name: 'Connected computers', exact: true }),
-  ).toBeVisible();
+  await expect(page).toHaveURL(/\/en\/reviews$/);
 });
 
 for (const locale of ['en', 'ko']) {
   for (const theme of ['light', 'dark']) {
     test(`${locale} ${theme}: settings share navigation, fit the viewport, and are accessible`, async ({
       page,
-    }, testInfo) => {
+    }) => {
       await page.addInitScript((value) => localStorage.setItem('theme', value), theme);
       await page.route('**/api/v1/settings/reviews', (route) =>
         route.fulfill({ json: { current: original, models: reviewModels } }),
@@ -250,26 +225,9 @@ for (const locale of ['en', 'ko']) {
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(
         locale === 'ko' ? '코드 리뷰 봇' : 'Code review bot',
       );
-      if (testInfo.project.name === 'desktop') {
-        const settings = page.getByRole('navigation', {
-          name: locale === 'ko' ? '설정' : 'Settings',
-          exact: true,
-        });
-        await expect(
-          settings.getByRole('link', {
-            name: locale === 'ko' ? '코드 리뷰 봇' : 'Code Review Bot',
-            exact: true,
-          }),
-        ).toHaveAttribute('aria-current', 'page');
-      } else {
-        await expect(page.locator('aside')).toBeHidden();
-        await expect(
-          page.getByRole('link', {
-            name: locale === 'ko' ? '설정으로 돌아가기' : 'Back to settings',
-            exact: true,
-          }),
-        ).toBeVisible();
-      }
+      await expect(
+        page.getByRole('link', { name: locale === 'ko' ? '작업으로 돌아가기' : 'Back to work' }),
+      ).toBeVisible();
       await expect(
         page
           .getByLabel(locale === 'ko' ? '모델' : 'Model', { exact: true })
@@ -278,21 +236,6 @@ for (const locale of ['en', 'ko']) {
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
       ).toBe(false);
-      expect(
-        (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations,
-      ).toEqual([]);
-      await page
-        .getByRole('navigation', { name: locale === 'ko' ? '이동 경로' : 'Breadcrumb' })
-        .getByRole('link', { name: locale === 'ko' ? '설정' : 'Settings', exact: true })
-        .click();
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-        locale === 'ko' ? '설정' : 'Settings',
-      );
-      await expect(
-        page
-          .getByRole('navigation', { name: locale === 'ko' ? '설정 항목' : 'Settings categories' })
-          .getByRole('link'),
-      ).toHaveCount(2);
       expect(
         (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations,
       ).toEqual([]);

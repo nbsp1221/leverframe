@@ -1,7 +1,0 @@
-# Optional mounts for the development workflow. Reviews use neither skill.
-services:
-  reviewer:
-    environment:
-      DEVELOPMENT_MODEL: ${DEVELOPMENT_MODEL:?Set DEVELOPMENT_MODEL in .env}
-    volumes:
-      - ${HOME}/.agents/skills:/agent-skills:ro

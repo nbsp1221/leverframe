@@ -38,7 +38,6 @@ it('keeps an active job on its starting pair and uses a saved pair for the next 
   const resourcesDirectory = join(root, 'resources');
   mkdirSync(resourcesDirectory);
   writeFileSync(join(resourcesDirectory, 'review-prompt.md'), 'Review carefully.');
-  writeFileSync(join(resourcesDirectory, 'review-schema.json'), '{"type":"object"}');
   const headSha = 'a'.repeat(40);
   github.getPullRequest.mockResolvedValue({
     baseRef: 'main',
@@ -77,7 +76,7 @@ it('keeps an active job on its starting pair and uses a saved pair for the next 
         args[0] === 'version'
           ? 'sbx version: v0.39.0 test\n'
           : args[0] === 'exec' && args.includes('cat')
-            ? '{"findings":[],"limitations":[],"summary":"No defects.","tests_run":[]}'
+            ? '{"coverage":{"complete":true,"reviewed_files":[],"changed_files":[],"omitted_files":[]},"finding_updates":[],"findings":[],"limitations":[],"summary":"No defects.","tests_run":[]}'
             : args.includes('rev-parse')
               ? `${headSha}\n`
               : '',

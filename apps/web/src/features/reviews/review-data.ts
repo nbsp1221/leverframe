@@ -6,7 +6,7 @@ import {
   reviewListResponseSchema,
   statusResponseSchema,
 } from '@repo/contracts';
-import { reviewEvaluationValues, reviewStatusValues } from './review-query';
+import { reviewStatusValues } from './review-query';
 
 export type ReviewDataError =
   | { kind: 'missing-config' }
@@ -30,14 +30,6 @@ export function toReviewerQuery(search: URLSearchParams): URLSearchParams {
     status !== 'all'
   ) {
     query.set('status', status);
-  }
-  const evaluation = search.get('evaluation');
-  if (
-    evaluation &&
-    reviewEvaluationValues.includes(evaluation as (typeof reviewEvaluationValues)[number]) &&
-    evaluation !== 'all'
-  ) {
-    query.set('evaluation', evaluation);
   }
   const page = Number(search.get('page'));
   if (Number.isSafeInteger(page) && page > 0) {
@@ -77,15 +69,6 @@ function reviewerBase(): ReviewDataResult<URL> {
     return { kind: 'config-error' };
   }
   return { kind: 'ok', data: base };
-}
-
-export async function getWorkspace() {
-  const reviewer = reviewerBase();
-  if (reviewer.kind !== 'ok') {
-    return null;
-  }
-  const status = await fetchStatus(reviewer.data);
-  return status.kind === 'ok' ? status.data.workspace : null;
 }
 
 async function fetchStatus(base: URL): Promise<ReviewDataResult<StatusResponse>> {

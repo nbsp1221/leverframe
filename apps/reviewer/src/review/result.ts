@@ -40,6 +40,25 @@ export const reviewResultSchema = z.object({
   tests_run: z.array(reviewCheckSchema),
 });
 
+// The model must describe checks. Only the host can attach an observed execution.
+export const modelResultSchema = reviewResultSchema
+  .required()
+  .extend({
+    findings: z.array(reviewResultSchema.shape.findings.element.required().strict()),
+    tests_run: z.array(
+      reviewCheckSchema
+        .omit({ execution: true })
+        .required()
+        .extend({
+          id: z.string().regex(/^C[1-9][0-9]*$/),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
+export const modelOutputSchema = JSON.stringify(z.toJSONSchema(modelResultSchema));
+
 export type ReviewResult = z.infer<typeof reviewResultSchema>;
 
 const maximumFindingUpdateEvidenceBytes = 4_000;
@@ -105,7 +124,7 @@ export function findingFingerprint(finding: ReviewResult['findings'][number]): s
 
 export function validateFindingUpdates(
   result: ReviewResult,
-  previous: ReviewResult | undefined,
+  previous: Pick<ReviewResult, 'findings'> | undefined,
 ): ReviewResult {
   if (result.finding_updates === undefined || result.finding_updates.length === 0) {
     return result;
@@ -153,7 +172,7 @@ export function validateFindingUpdates(
 
 export function removePreviouslyReportedFindings(
   result: ReviewResult,
-  previous: ReviewResult | undefined,
+  previous: Pick<ReviewResult, 'findings'> | undefined,
   changedFiles: ReadonlySet<string> = new Set(),
 ): ReviewResult {
   if (previous === undefined || previous.findings.length === 0) {

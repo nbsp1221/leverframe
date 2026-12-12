@@ -1,18 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
-import { dirname, resolve } from 'node:path';
+import type { PreviousReview } from '../review/history.js';
 import type { ReviewResult } from '../review/result.js';
 import { openDatabase } from '../storage/connection.js';
-import { DevelopmentProjectionRepository } from '../storage/development-projection-repository.js';
-import { DevelopmentRepository } from '../storage/development-repository.js';
-import { DevelopmentResourceRepository } from '../storage/development-resource-repository.js';
-import {
-  EvaluationRepository,
-  type EvaluationRevision,
-  type EvaluationTarget,
-  type FindingVerdict,
-  type ReviewVerdict,
-} from '../storage/evaluation-repository.js';
 import { redactFailureExcerpt } from '../storage/failure.js';
 import {
   type FindingThreadStatus,
@@ -20,15 +10,9 @@ import {
   type PendingThreadAssociation,
   type PendingThreadResolution,
 } from '../storage/github-thread-repository.js';
-import { runMigrations, schemaVersion } from '../storage/migrations/index.js';
+import { initializeSchema } from '../storage/migrations/index.js';
 import { ReviewAnalyticsRepository } from '../storage/review-analytics.js';
-import {
-  type PreviousReview,
-  type ReviewArtifact,
-  type ReviewFinding,
-  type ReviewMetrics,
-  ReviewRepository,
-} from '../storage/review-repository.js';
+import { type ReviewArtifact, ReviewRepository } from '../storage/review-repository.js';
 import { ReviewSettingsRepository } from '../storage/review-settings-repository.js';
 import type { ManualCommand } from './command.js';
 
@@ -86,7 +70,6 @@ export interface ReviewJob extends PullRequestJobInput {
   checkRunId: number | undefined;
   id: number;
   publishedReviewId: number | undefined;
-  resultPath: string | undefined;
   state: string;
   baseSha?: string;
   pullRequestTitle?: string;
@@ -101,25 +84,13 @@ export interface ReviewJob extends PullRequestJobInput {
   artifactHash?: string;
 }
 
-export type {
-  EvaluationRevision,
-  EvaluationTarget,
-  FindingVerdict,
-  ReviewVerdict,
-} from '../storage/evaluation-repository.js';
-export { EvaluationConflictError } from '../storage/evaluation-repository.js';
-
 export interface PullRequestState {
   currentHeadSha: string;
   currentJobId: number;
   statusCommentId: number | undefined;
 }
 
-export type {
-  PreviousReview,
-  ReviewArtifact,
-  ReviewFinding,
-} from '../storage/review-repository.js';
+export type { ReviewArtifact } from '../storage/review-repository.js';
 
 export interface LatestJobStatus {
   error: string | undefined;
@@ -133,7 +104,6 @@ export interface ReviewQuery {
   sort?: 'created' | 'completed';
   query?: string;
   statuses?: readonly string[];
-  evaluation?: 'evaluated' | 'needs_evaluation';
 }
 
 export interface ReviewQueryRow {
@@ -148,10 +118,6 @@ export interface ReviewQueryRow {
   reasoning?: string;
   findingsCount: number;
   highestSeverity: string | undefined;
-  reviewEvaluationId?: number;
-  reviewVerdict?: ReviewVerdict;
-  evaluatedFindings: number;
-  totalFindings: number;
   createdAt: string;
   startedAt?: string;
   completedAt?: string;
@@ -169,32 +135,23 @@ export interface ReviewDetailRow extends ReviewJob {
 
 export class JobDatabase {
   readonly #database: DatabaseSync;
-  readonly #evaluationRepository: EvaluationRepository;
   readonly #githubThreadRepository: GitHubThreadRepository;
   readonly #reviewRepository: ReviewRepository;
-  readonly development: DevelopmentRepository;
-  readonly developmentProjections: DevelopmentProjectionRepository;
-  readonly developmentResources: DevelopmentResourceRepository;
   readonly analytics: ReviewAnalyticsRepository;
   readonly reviewSettings: ReviewSettingsRepository;
 
-  constructor(path: string, options: { dataRoot?: string } = {}) {
-    const dataRoot = resolve(
-      options.dataRoot ?? (path === ':memory:' ? process.cwd() : dirname(path)),
-    );
+  constructor(path: string) {
     this.#database = openDatabase(path);
-    runMigrations(this.#database);
+    try {
+      initializeSchema(this.#database);
+    } catch (error) {
+      this.#database.close();
+      throw error;
+    }
     this.reviewSettings = new ReviewSettingsRepository(this.#database);
-    this.#reviewRepository = new ReviewRepository(this.#database, dataRoot);
+    this.#reviewRepository = new ReviewRepository(this.#database);
     this.analytics = new ReviewAnalyticsRepository(this.#database, this.#reviewRepository);
     this.#githubThreadRepository = new GitHubThreadRepository(this.#database);
-    this.#evaluationRepository = new EvaluationRepository(this.#database, (jobId) =>
-      this.getReviewArtifact(jobId),
-    );
-    this.development = new DevelopmentRepository(this.#database);
-    this.developmentProjections = new DevelopmentProjectionRepository(this.#database);
-    this.developmentResources = new DevelopmentResourceRepository(this.#database);
-    this.#reviewRepository.backfillArtifacts();
     this.#database.exec(`
       UPDATE review_jobs
       SET state = 'QUEUED', updated_at = datetime('now')
@@ -204,10 +161,6 @@ export class JobDatabase {
 
   close(): void {
     this.#database.close();
-  }
-
-  getSchemaVersion(): number {
-    return schemaVersion(this.#database);
   }
 
   enqueuePullRequest(input: PullRequestJobInput): EnqueueResult {
@@ -390,12 +343,6 @@ export class JobDatabase {
           ...(typeof row.model === 'string' ? { model: row.model } : {}),
           ...(typeof row.reasoning === 'string' ? { reasoning: row.reasoning } : {}),
           findingsCount,
-          evaluatedFindings: Number(row.evaluated_findings ?? 0),
-          totalFindings: findingsCount,
-          ...(typeof row.review_evaluation_id === 'number'
-            ? { reviewEvaluationId: Number(row.review_evaluation_id) }
-            : {}),
-          ...reviewVerdictFromRow(row.review_verdict),
           createdAt: String(row.created_at),
           ...(typeof row.review_started_at === 'string'
             ? { startedAt: row.review_started_at }
@@ -413,10 +360,6 @@ export class JobDatabase {
         };
       }),
     };
-  }
-
-  getReviewMetrics(terminalWindowSize = 50): ReviewMetrics {
-    return this.#reviewRepository.getReviewMetrics(terminalWindowSize);
   }
 
   getReviewJob(id: number): ReviewDetailRow | undefined {
@@ -584,18 +527,6 @@ export class JobDatabase {
 
   findPreviousCompletedReview(job: ReviewJob): PreviousReview | undefined {
     return this.#reviewRepository.findPreviousCompletedReview(job);
-  }
-
-  reconcileFindings(input: {
-    job: ReviewJob;
-    previousResult: ReviewResult | undefined;
-    result: ReviewResult;
-  }): void {
-    this.#reviewRepository.reconcileFindings(input);
-  }
-
-  getReviewFindings(repository: string, pullRequestNumber: number): ReviewFinding[] {
-    return this.#reviewRepository.getReviewFindings(repository, pullRequestNumber);
   }
 
   recordGitHubThreadAssociation(input: {
@@ -830,7 +761,6 @@ export class JobDatabase {
     expectedStates?: readonly string[];
     id: number;
     publishedReviewId?: number;
-    resultPath?: string;
     state: string;
   }): boolean {
     const conditions = ['id = ?'];
@@ -839,8 +769,9 @@ export class JobDatabase {
       input.state,
       rawError === null ? null : (redactFailureExcerpt(rawError).split('\n', 1)[0] ?? ''),
       input.checkRunId ?? null,
-      input.resultPath ?? null,
       input.publishedReviewId ?? null,
+      input.errorCode ?? (rawError === null ? null : 'UNKNOWN'),
+      input.errorExcerpt ?? (rawError === null ? null : redactFailureExcerpt(rawError)),
       new Date().toISOString(),
       input.id,
     ];
@@ -852,32 +783,15 @@ export class JobDatabase {
       conditions.push(`state IN (${input.expectedStates.map(() => '?').join(', ')})`);
       parameters.push(...input.expectedStates);
     }
-    const excerpt =
-      input.errorExcerpt ?? (rawError === null ? null : redactFailureExcerpt(rawError));
-    const code = input.errorCode ?? (rawError === null ? null : 'UNKNOWN');
     const result = this.#database
       .prepare(`
         UPDATE review_jobs
         SET state = ?, error = ?, check_run_id = COALESCE(?, check_run_id),
-            result_path = COALESCE(?, result_path),
             published_review_id = COALESCE(?, published_review_id), error_code = COALESCE(?, error_code),
             error_excerpt = COALESCE(?, error_excerpt), updated_at = ?
         WHERE ${conditions.join(' AND ')}
       `)
-      .run(
-        ...[
-          parameters[0],
-          parameters[1],
-          parameters[2],
-          parameters[3],
-          parameters[4],
-          code,
-          excerpt,
-          parameters[5],
-          parameters[6],
-          ...parameters.slice(7),
-        ].map((value) => value ?? null),
-      );
+      .run(...parameters);
     const changed = Number(result.changes) === 1;
     if (changed) {
       const now = new Date().toISOString();
@@ -929,42 +843,6 @@ export class JobDatabase {
   getReviewArtifact(jobId: number): ReviewArtifact | undefined {
     return this.#reviewRepository.getReviewArtifact(jobId);
   }
-
-  setEvaluation(input: {
-    jobId: number;
-    targetType: EvaluationTarget;
-    findingFingerprint?: string;
-    verdict: ReviewVerdict | FindingVerdict;
-    rationale?: string;
-    expectedPreviousId: number | null;
-  }): EvaluationRevision {
-    return this.#evaluationRepository.setEvaluation(input);
-  }
-
-  withdrawEvaluation(input: {
-    jobId: number;
-    targetType: EvaluationTarget;
-    findingFingerprint?: string;
-    expectedPreviousId: number | null;
-  }): EvaluationRevision {
-    return this.#evaluationRepository.withdrawEvaluation(input);
-  }
-
-  getEvaluationHistory(
-    jobId: number,
-    targetType: EvaluationTarget,
-    findingFingerprint?: string,
-  ): EvaluationRevision[] {
-    return this.#evaluationRepository.getEvaluationHistory(jobId, targetType, findingFingerprint);
-  }
-
-  getCurrentEvaluation(
-    jobId: number,
-    targetType: EvaluationTarget,
-    findingFingerprint?: string,
-  ): EvaluationRevision | undefined {
-    return this.#evaluationRepository.getCurrentEvaluation(jobId, targetType, findingFingerprint);
-  }
 }
 
 function mapReviewJob(row: Record<string, unknown>): ReviewJob {
@@ -986,12 +864,6 @@ function mapReviewJob(row: Record<string, unknown>): ReviewJob {
         : Number(row.published_review_id),
     pullRequestNumber: Number(row.pull_request_number),
     repository: String(row.repository),
-    resultPath:
-      row.result_path === null || row.result_path === undefined
-        ? undefined
-        : typeof row.result_path === 'string'
-          ? row.result_path
-          : undefined,
     state: String(row.state),
   };
   const optional = {
@@ -1068,15 +940,4 @@ function artifactIntegrity(
   }
   const hash = createHash('sha256').update(resultJson, 'utf8').digest('hex');
   return hash === contentHash && hash === artifactHash;
-}
-
-function reviewVerdictFromRow(
-  value: unknown,
-): { reviewVerdict: ReviewVerdict } | Record<string, never> {
-  return value === 'useful' ||
-    value === 'mixed' ||
-    value === 'not_useful' ||
-    value === 'unable_to_assess'
-    ? { reviewVerdict: value }
-    : {};
 }

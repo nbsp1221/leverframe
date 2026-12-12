@@ -2,7 +2,7 @@ import { Skeleton } from '@repo/ui/components/skeleton';
 
 export default function ReviewsLoading() {
   return (
-    <main className="mx-auto flex w-full max-w-7xl flex-col gap-6" aria-busy="true">
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-6" aria-busy="true">
       <div className="flex flex-col gap-2">
         <Skeleton className="h-4 w-28" />
         <Skeleton className="h-9 w-56" />
@@ -15,6 +15,6 @@ export default function ReviewsLoading() {
         <Skeleton className="h-32 w-full" />
       </div>
       <Skeleton className="h-[28rem] w-full" />
-    </main>
+    </div>
   );
 }

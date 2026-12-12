@@ -54,11 +54,6 @@ export class ReviewWorker {
       database: JobDatabase;
       jobsDirectory: string;
       getModelSettings?: () => ReviewModelSettings;
-      onReviewCompleted?: (input: {
-        accepted: boolean;
-        findings: ReturnType<JobDatabase['getReviewFindings']>;
-        job: ReviewJob;
-      }) => void;
       reviewer: SandboxReviewer;
     },
   ) {}
@@ -353,7 +348,6 @@ export class ReviewWorker {
         },
       });
       if (reviewMode === 'incremental' && review.reviewMode === 'full') {
-        previousResult = undefined;
         reviewBaseSha = pullRequest.baseSha;
         reviewMode = 'full';
       }
@@ -374,7 +368,6 @@ export class ReviewWorker {
         attempt: job.attempt ?? 0,
         expectedStates: ['REVIEWING'],
         id: job.id,
-        resultPath: review.path,
         state: 'VALIDATING',
       });
       if (!transitionedToValidation) {
@@ -382,11 +375,6 @@ export class ReviewWorker {
       }
       phase = 'VALIDATING';
       this.options.database.recordReviewArtifact(job.id, review.result);
-      this.options.database.reconcileFindings({
-        job,
-        previousResult,
-        result: review.result,
-      });
       const transitionedToPublishing = this.options.database.updateJob({
         attempt: job.attempt ?? 0,
         expectedStates: ['VALIDATING'],
@@ -441,19 +429,6 @@ export class ReviewWorker {
       });
       if (!completed) {
         throw new Error('review job could not enter DONE');
-      }
-      try {
-        this.options.onReviewCompleted?.({
-          accepted: reviewConclusion(review.result) === 'success',
-          findings: this.options.database
-            .getReviewFindings(job.repository, job.pullRequestNumber)
-            .filter((finding) => finding.state !== 'FIXED'),
-          job,
-        });
-      } catch (error) {
-        console.error(
-          `development review observation failed for job ${job.id}: ${error instanceof Error ? error.message : String(error)}`,
-        );
       }
       logCompletion(job, reviewId);
     } catch (error) {

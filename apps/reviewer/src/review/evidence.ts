@@ -1,4 +1,3 @@
-import type { ReviewExecutionEvent } from '@repo/contracts';
 import type { ReviewResult } from './result.js';
 
 type Check = ReviewResult['tests_run'][number];
@@ -19,47 +18,38 @@ function duplicateIds(ids: Iterable<string | undefined>): Set<string> {
   return duplicates;
 }
 
-// Only the host's trace can attest that a command ran. The revision and the
-// meaning of its output remain the reviewer's interpretation.
-function checkExecutions(events: readonly ReviewExecutionEvent[], attempt: number) {
-  const started = new Map<string, string>();
-  const executions = new Map<string, Execution>();
-  const tags: string[] = [];
-  for (const event of events) {
-    if (event.attempt !== attempt || !event.item_id) {
-      continue;
+// One recorder per attempt. A tag must identify exactly one command, even
+// when it is reused after the bounded display trace stops accepting events.
+export class CheckExecutions {
+  // Missing, pending, ambiguous, or completed.
+  readonly #entries = new Map<string, 'pending' | 'ambiguous' | Execution>();
+
+  start(command: string) {
+    const tag = command.match(/\s# lf-check:(C[1-9]\d*)\s*['"]?$/)?.[1];
+    if (!tag) {
+      return undefined;
     }
-    if (event.type === 'command_started') {
-      const id = event.command?.match(/\s# lf-check:(C[1-9]\d*)\s*['"]?$/)?.[1];
-      if (!id) {
-        continue;
-      }
-      tags.push(id);
-      started.set(event.item_id, id);
-    } else if (event.type === 'command_completed') {
-      const id = started.get(event.item_id);
-      started.delete(event.item_id);
-      if (
-        id &&
-        event.exit_code !== null &&
-        (event.status === 'completed' || event.status === 'failed')
-      ) {
-        executions.set(id, { attempt, sequence: event.sequence, exit_code: event.exit_code });
-      }
+    if (this.#entries.has(tag)) {
+      this.#entries.set(tag, 'ambiguous');
+      return undefined;
+    }
+    this.#entries.set(tag, 'pending');
+    return tag;
+  }
+
+  finish(tag: string, execution: Execution) {
+    if (this.#entries.get(tag) === 'pending') {
+      this.#entries.set(tag, execution);
     }
   }
-  for (const id of duplicateIds(tags)) {
-    executions.delete(id);
+
+  get(tag: string) {
+    const entry = this.#entries.get(tag);
+    return typeof entry === 'object' ? entry : undefined;
   }
-  return executions;
 }
 
-export function linkReviewChecks(
-  result: ReviewResult,
-  events: readonly ReviewExecutionEvent[],
-  attempt: number,
-): ReviewResult {
-  const executions = checkExecutions(events, attempt);
+export function linkReviewChecks(result: ReviewResult, executions: CheckExecutions): ReviewResult {
   const duplicates = duplicateIds(result.tests_run.map((check) => check.id));
   const linked = new Set<string>();
   const tests: Check[] = [];

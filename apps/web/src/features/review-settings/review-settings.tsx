@@ -13,18 +13,23 @@ import {
   SelectValue,
 } from '@repo/ui/components/select';
 import { Skeleton } from '@repo/ui/components/skeleton';
-import { CheckIcon, RefreshCwIcon } from 'lucide-react';
+import { ArrowLeftIcon, CheckIcon, RefreshCwIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { PageFrame } from '../../components/page-frame';
 import { PageHeader } from '../../components/page-header';
 import { PageSurface } from '../../components/page-surface';
+import { Link } from '../../i18n/navigation';
 import { registerDirtyNavigation } from '../../lib/dirty-navigation';
+import { settingsReturnPath } from '../../lib/settings-navigation';
 import { requestReviewSettings } from './review-settings-api';
 import { useReviewSettingsDraft } from './review-settings-draft';
 
 export function ReviewSettings() {
   const t = useTranslations('reviewSettings');
+  const common = useTranslations('common');
+  const returnTo = settingsReturnPath(useSearchParams().get('returnTo'));
   const [data, setData] = useState<ReviewSettingsResponse | null>(null);
   const [retainedDraft, setDraft] = useReviewSettingsDraft();
   const draft = retainedDraft ?? data?.current ?? { model: '', reasoningEffort: '' };
@@ -92,6 +97,13 @@ export function ReviewSettings() {
 
   return (
     <PageFrame className="flex flex-col gap-6">
+      <Link
+        className="inline-flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+        href={returnTo}
+      >
+        <ArrowLeftIcon className="size-4" />
+        {common('backToWork')}
+      </Link>
       <PageHeader title={t('title')} description={t('description')} />
       {loadError ? (
         <Alert variant="destructive" className="max-w-3xl">

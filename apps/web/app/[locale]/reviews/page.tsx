@@ -12,26 +12,6 @@ export default async function ReviewsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const requestedScenario = typeof params.fixture === 'string' ? params.fixture : undefined;
-
-  const useFixture = process.env.NODE_ENV === 'development' && requestedScenario !== undefined;
-  if (useFixture) {
-    const [{ FixturePreview }, { isFixtureControlEnabled }] = await Promise.all([
-      import('../../../src/components/fixture-preview'),
-      import('../../../src/fixtures'),
-    ]);
-    if (!FixturePreview || !isFixtureControlEnabled) {
-      throw new Error('Development fixture harness unavailable');
-    }
-    return (
-      <FixturePreview
-        requestedScenario={requestedScenario}
-        searchParams={params}
-        allowControls={isFixtureControlEnabled(process.env.NODE_ENV)}
-      />
-    );
-  }
-
   const search = new URLSearchParams(
     Object.entries(params).flatMap(([key, value]) =>
       typeof value === 'string' ? [[key, value]] : [],

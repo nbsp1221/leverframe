@@ -87,7 +87,7 @@ function Evidence({ item, href }: { item: ObservedFinding; href: (id: number) =>
             </div>
           ),
       )}
-      <FindingContext reviewId={item.first.id} fingerprint={item.fingerprint} embedded />
+      <FindingContext reviewId={item.first.id} fingerprint={item.fingerprint} />
     </details>
   );
 }

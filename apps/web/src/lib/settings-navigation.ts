@@ -9,19 +9,15 @@ export function settingsReturnPath(value: string | null | undefined): string {
     }
   }
   const url = new URL(value, 'https://leverframe.invalid');
-  if (!/^\/(decisions|reviews|development)(\/|$)/.test(url.pathname)) {
+  if (!/^\/reviews(\/|$)/.test(url.pathname)) {
     return '/reviews';
   }
   return `${url.pathname}${url.search}`;
 }
 
-export function connectionSettingsHref(returnTo: string): string {
-  return settingsHref('connections', returnTo);
-}
-
-export function settingsHref(
-  section: 'reviews' | 'connections' | undefined,
-  returnTo: string,
-): string {
-  return `/settings${section ? `/${section}` : ''}?${new URLSearchParams({ returnTo: settingsReturnPath(returnTo) })}`;
+export function settingsHref(returnTo: string): string {
+  return (
+    '/settings/reviews?' +
+    new URLSearchParams({ returnTo: settingsReturnPath(returnTo) }).toString()
+  );
 }

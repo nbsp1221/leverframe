@@ -1,3 +1,4 @@
+import { CheckExecutions } from '../review/evidence.js';
 import { reviewResultSchema } from '../review/result.js';
 import type { ExecutionTraceStore, TraceEventInput } from './trace.js';
 import { AttemptMeter, type UsageSnapshot } from './usage.js';
@@ -6,7 +7,11 @@ const HEARTBEAT_MILLISECONDS = 15_000;
 const MAX_RAW_EVENT_BYTES = 1024 * 1024;
 
 export class CodexExecutionRecorder {
-  readonly #commandStarts = new Map<string, { command: string; startedAt: number }>();
+  readonly checks = new CheckExecutions();
+  readonly #commandStarts = new Map<
+    string,
+    { command: string; startedAt: number; tag: string | undefined }
+  >();
   readonly #meter?: AttemptMeter;
   #buffer = '';
   #lastFailure: string | undefined;
@@ -161,7 +166,11 @@ export class CodexExecutionRecorder {
     if (itemType === 'command_execution' && itemId !== undefined) {
       if (eventType === 'item.started') {
         const command = stringValue(item.command) ?? 'command unavailable';
-        this.#commandStarts.set(itemId, { command, startedAt: Date.now() });
+        this.#commandStarts.set(itemId, {
+          command,
+          startedAt: Date.now(),
+          tag: this.checks.start(command),
+        });
         this.#append({
           type: 'command_started',
           itemId,
@@ -174,17 +183,29 @@ export class CodexExecutionRecorder {
         const exitCode = numberValue(item.exit_code);
         const output = stringValue(item.aggregated_output) ?? stringValue(item.output);
         this.#commandStarts.delete(itemId);
-        this.#append({
+        const status = stringValue(item.status) ?? 'completed';
+        const event = this.#append({
           type: 'command_completed',
           itemId,
           ...(command === undefined ? {} : { command }),
-          status: stringValue(item.status) ?? 'completed',
+          status,
           ...(exitCode === undefined ? {} : { exitCode }),
           ...(started === undefined
             ? {}
             : { durationMilliseconds: Date.now() - started.startedAt }),
           ...(output === undefined ? {} : { output }),
         });
+        if (
+          started?.tag &&
+          exitCode !== undefined &&
+          (status === 'completed' || status === 'failed')
+        ) {
+          this.checks.finish(started.tag, {
+            attempt: this.attempt,
+            sequence: event?.sequence ?? null,
+            exit_code: exitCode,
+          });
+        }
       }
       return true;
     }
@@ -223,8 +244,8 @@ export class CodexExecutionRecorder {
     return false;
   }
 
-  #append(input: TraceEventInput): void {
-    this.traceStore.append(this.jobId, this.attempt, input);
+  #append(input: TraceEventInput) {
+    return this.traceStore.append(this.jobId, this.attempt, input);
   }
 
   #completeOrphanCommands(status: string): void {

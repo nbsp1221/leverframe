@@ -3,8 +3,6 @@ import { pathToFileURL } from 'node:url';
 import type { ReviewModel } from '@repo/contracts/review-settings';
 import { type CAC, cac } from 'cac';
 import { loadServerConfig } from './app/config.js';
-import { createDecisionRuntime } from './app/decision-runtime.js';
-import { createDevelopmentRuntime } from './app/development-runtime.js';
 import { createObservations } from './app/server-common.js';
 import { type ServerHooks, createLeverframeServer } from './app/server.js';
 import { ExecutionTraceStore } from './execution/trace.js';
@@ -75,21 +73,14 @@ export function run(args: readonly string[], startServer: () => void = serve): n
 
 function serve(): void {
   const config = loadServerConfig();
-  const decisions = process.env.LEVERFRAME_DECISION_CONFIG
-    ? createDecisionRuntime(process.env.LEVERFRAME_DECISION_CONFIG)
-    : undefined;
   const credentials = new CredentialStore(config.credentialsDirectory);
-  const dataRoot = config.jobsDirectory.replace(/[/\\]jobs$/, '');
-  const database = new JobDatabase(config.databasePath, {
-    dataRoot,
-  });
+  const database = new JobDatabase(config.databasePath);
   const traceStore = new ExecutionTraceStore(config.jobsDirectory);
   // The private setup route must be reachable before the first App registration.
   let github: GitHubAppClient | undefined;
 
   const getGitHub = () => (github ??= new GitHubAppClient(credentials.read()));
 
-  const development = createDevelopmentRuntime(config, database, dataRoot, getGitHub);
   const worker = new ReviewWorker({
     getModelSettings: () =>
       database.reviewSettings.get({
@@ -100,22 +91,6 @@ function serve(): void {
     credentials,
     database,
     jobsDirectory: config.jobsDirectory,
-    onReviewCompleted: ({ accepted, findings, job }) => {
-      void development?.controller.observeReviewCompleted({
-        accepted,
-        findings: findings.map((finding) => ({
-          evidence: finding.evidence,
-          file: finding.file,
-          fingerprint: finding.fingerprint,
-          line: finding.line,
-          title: finding.title,
-        })),
-        headSha: job.headSha,
-        jobId: job.id,
-        pullRequestNumber: job.pullRequestNumber,
-        repository: job.repository,
-      });
-    },
     reviewer: new SandboxReviewer({
       model: config.model,
       reasoningEffort: config.reasoningEffort,
@@ -132,9 +107,6 @@ function serve(): void {
     onManualCommand: (command) => commandHandler.handle(command),
     onPullRequestCancelled: (cancellation) => {
       worker.cancelPullRequest(cancellation);
-      void development?.controller
-        .observePullRequestClosed(cancellation)
-        .catch((error: unknown) => console.error('development PR lifecycle update failed', error));
     },
   };
   const reviewModels: ReviewModel[] = [];
@@ -145,17 +117,9 @@ function serve(): void {
     {
       ...webhookHooks,
       reviewModels,
-      ...(decisions
-        ? {
-            decisions: decisions.service,
-            decisionRegistration: decisions.registration,
-            connectors: decisions.connectors,
-          }
-        : {}),
       isSandboxAvailable: () => sandboxRuntimeAvailable(config.sandboxTemplate),
       isWorkerRunning: () => worker.isRunning && threadWorker.isRunning,
       getFindingContext: (input) => getGitHub().getFindingContext(input),
-      ...development?.hooks,
     },
     traceStore,
   );
@@ -176,7 +140,6 @@ function serve(): void {
   let shuttingDown = false;
   const startupAbort = new AbortController();
   let startupPromise: Promise<void> | undefined;
-  let developmentStartup: Promise<void> | undefined;
 
   const shutdown = () => {
     if (shuttingDown) {
@@ -203,15 +166,7 @@ function serve(): void {
     );
     void (async () => {
       try {
-        await Promise.all([
-          startupPromise,
-          developmentStartup,
-          worker.stop(),
-          threadWorker.stop(),
-          development?.controller.stop(),
-          development?.ticketProjectionWorker?.stop(),
-          decisions?.close(),
-        ]);
+        await Promise.all([startupPromise, worker.stop(), threadWorker.stop()]);
         for (const listener of servers) {
           listener.closeAllConnections();
         }
@@ -230,18 +185,7 @@ function serve(): void {
   process.once('SIGTERM', shutdown);
 
   server.listen(config.port, config.host, () => {
-    decisions?.start();
     console.log(`Leverframe listening on http://${config.host}:${config.port}`);
-    if (development) {
-      developmentStartup = development.controller
-        .recover()
-        .then(() => {
-          if (!startupAbort.signal.aborted) {
-            development.ticketProjectionWorker?.start();
-          }
-        })
-        .catch((error: unknown) => console.error('development recovery failed', error));
-    }
     startupPromise = startWorkersAfterRecovery(
       config.sandboxTemplate,
       config.jobsDirectory,

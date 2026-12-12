@@ -1,9 +1,9 @@
 import type { ReviewAnalytics, StatusResponse } from '@repo/contracts';
+import { Button } from '@repo/ui/components/button';
 import { getTranslations } from 'next-intl/server';
 import { PageSurface } from '../../components/page-surface';
 import type { Period } from './analytics/metrics';
 import { Dashboard } from './analytics/dashboard';
-import { GitHubSetup } from './review-overview';
 import { ReviewPageFrame } from './review-page-frame';
 
 export async function ReviewDashboard({
@@ -39,5 +39,30 @@ export async function ReviewDashboard({
         )}
       </Dashboard>
     </ReviewPageFrame>
+  );
+}
+
+async function GitHubSetup({
+  registration,
+}: {
+  registration: StatusResponse['workspace']['github_registration'];
+}) {
+  const t = await getTranslations('reviews');
+  return (
+    <>
+      <h2 className="text-xl font-bold tracking-tight">{t(`setup_${registration}`)}</h2>
+      <p className="mt-1.5 max-w-xl text-sm leading-6 text-muted-foreground">
+        {t(`setupHelp_${registration}`)}
+      </p>
+      {registration === 'missing' && (
+        <Button
+          className="mt-4 self-start rounded-xl"
+          nativeButton={false}
+          render={<a href="/setup/github" />}
+        >
+          {t('registerGitHub')}
+        </Button>
+      )}
+    </>
   );
 }

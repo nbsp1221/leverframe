@@ -75,15 +75,6 @@ const serverConfigSchema = z.object({
   reasoningEffort: z.enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']),
   resourcesDirectory: z.string().min(1),
   sandboxTemplate: sandboxTemplateSchema,
-  development: z
-    .object({
-      model: z.string().trim().min(1),
-      commitSkillDirectory: z.string().min(1),
-      createPrSkillDirectory: z.string().min(1),
-      verificationCommand: z.string().trim().min(1).max(2000),
-    })
-    .optional(),
-  multicaCliPath: z.string().min(1).nullable().optional(),
 });
 
 export type ServerConfig = z.infer<typeof serverConfigSchema>;
@@ -98,22 +89,6 @@ function validateReviewResources(resourcesDirectory: string): void {
   }
   if (prompt.trim().length === 0) {
     throw new Error(`Required review prompt is empty: ${promptPath}`);
-  }
-
-  const schemaPath = join(resourcesDirectory, 'review-schema.json');
-  let schema: string;
-  try {
-    schema = readFileSync(schemaPath, 'utf8');
-  } catch (error) {
-    throw new Error(`Unable to read required review schema: ${schemaPath}`, { cause: error });
-  }
-  try {
-    const parsed: unknown = JSON.parse(schema);
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error('schema must contain a JSON object');
-    }
-  } catch (error) {
-    throw new Error(`Required review schema is not valid JSON: ${schemaPath}`, { cause: error });
   }
 }
 
@@ -143,16 +118,5 @@ export function loadServerConfig(environment: NodeJS.ProcessEnv = process.env): 
     reasoningEffort: environment.REVIEW_REASONING_EFFORT ?? 'high',
     resourcesDirectory,
     sandboxTemplate: environment.REVIEW_SANDBOX_TEMPLATE,
-    development: environment.DEVELOPMENT_MODEL?.trim()
-      ? {
-          model: environment.DEVELOPMENT_MODEL,
-          commitSkillDirectory:
-            environment.DEVELOPMENT_COMMIT_SKILL_DIRECTORY ?? '/agent-skills/commit',
-          createPrSkillDirectory:
-            environment.DEVELOPMENT_CREATE_PR_SKILL_DIRECTORY ?? '/agent-skills/create-pr',
-          verificationCommand: environment.DEVELOPMENT_VERIFICATION_COMMAND ?? 'pnpm check',
-        }
-      : undefined,
-    multicaCliPath: environment.MULTICA_CLI_PATH?.trim() || null,
   });
 }

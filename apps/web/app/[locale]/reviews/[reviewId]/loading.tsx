@@ -40,17 +40,6 @@ export default function ReviewDetailLoading() {
           </section>
         </div>
         <aside className="min-w-0 space-y-5">
-          <section className="rounded-2xl border border-border/75 bg-surface p-5">
-            <Skeleton className="h-6 w-40" />
-            <Skeleton className="mt-3 h-4 w-full" />
-            <div className="mt-5 space-y-2">
-              {['useful', 'mixed', 'not-useful', 'unable'].map((key) => (
-                <Skeleton key={key} className="h-11 w-full rounded-xl" />
-              ))}
-            </div>
-            <Skeleton className="mt-3 h-24 w-full rounded-xl" />
-            <Skeleton className="mt-3 h-11 w-full rounded-xl" />
-          </section>
           <Skeleton className="h-56 w-full rounded-2xl" />
         </aside>
       </div>

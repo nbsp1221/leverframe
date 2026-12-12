@@ -1,7 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { AnalyticsRun, AttemptUsage, ObservedFinding, ReviewAnalytics } from '@repo/contracts';
+import type { AnalyticsRun, AttemptUsage, ReviewAnalytics } from '@repo/contracts';
 import { usageSchema } from '@repo/contracts';
-import { type ReviewResult, findingFingerprint, reviewCoverage } from '../review/result.js';
+import { FindingHistory } from '../review/history.js';
+import { reviewCoverage } from '../review/result.js';
 import type { ReviewRepository } from './review-repository.js';
 
 type Job = Pick<
@@ -22,71 +23,12 @@ type Job = Pick<
   selected: number;
 };
 
-type ObservationJob = Pick<
-  Job,
-  | 'repository'
-  | 'pull_request_number'
-  | 'state'
-  | 'published_review_id'
-  | 'id'
-  | 'head_sha'
-  | 'started_at'
->;
-
 function duration(job: Job) {
   if (!job.review_started_at || !job.review_completed_at) {
     return null;
   }
   const ms = Date.parse(job.review_completed_at) - Date.parse(job.review_started_at);
   return Number.isFinite(ms) && ms >= 0 ? ms : null;
-}
-
-// review_findings is mutable before publication. Replay verified results for the
-// selected PRs, including observations outside the selected discovery window.
-function observe(
-  findings: Map<string, ObservedFinding>,
-  job: ObservationJob,
-  result: ReviewResult,
-  until?: string,
-) {
-  const { repository, pull_request_number, id, head_sha: sha } = job;
-
-  const key = (fingerprint: string) => `${repository}#${pull_request_number}:${fingerprint}`;
-
-  for (const update of job.state === 'DONE' ? (result.finding_updates ?? []) : []) {
-    const finding = findings.get(key(update.fingerprint));
-    if (finding) {
-      finding.state = update.status;
-      finding.latest = { id, sha, evidence: update.evidence };
-    }
-  }
-  // A successful incremental pass with updates only has no GitHub review ID.
-  if (job.published_review_id === null) {
-    return;
-  }
-  for (const item of result.findings) {
-    const fingerprint = findingFingerprint(item);
-    const known = findings.get(key(fingerprint));
-    const observation = { id, sha, evidence: item.evidence };
-    if (!known && (until === undefined || job.started_at < until)) {
-      const { severity, title, file, line } = item;
-      findings.set(key(fingerprint), {
-        repository,
-        pull_request_number,
-        fingerprint,
-        severity,
-        title,
-        file,
-        line,
-        first: observation,
-        latest: null,
-        state: 'pending',
-      });
-    } else if (known && known.first.id !== id && job.state === 'DONE') {
-      known.state = 'still_present';
-      known.latest = observation;
-    }
-  }
 }
 
 export class ReviewAnalyticsRepository {
@@ -125,23 +67,7 @@ export class ReviewAnalyticsRepository {
   }
 
   observationsForPR(repository: string, number: number) {
-    const jobs = this.database
-      .prepare(`
-      SELECT id, repository, pull_request_number, head_sha, state, published_review_id,
-        COALESCE(review_started_at,created_at) started_at
-      FROM review_jobs WHERE repository=? AND pull_request_number=?
-        AND (state='DONE' OR published_review_id IS NOT NULL)
-      ORDER BY started_at,id
-    `)
-      .all(repository, number) as ObservationJob[];
-    const findings = new Map<string, ObservedFinding>();
-    for (const job of jobs) {
-      const result = this.reviews.getReviewArtifact(job.id)?.result;
-      if (result) {
-        observe(findings, job, result);
-      }
-    }
-    return [...findings.values()];
+    return this.reviews.historyForPR(repository, number).history.observations();
   }
 
   read(
@@ -164,14 +90,14 @@ export class ReviewAnalyticsRepository {
     `)
       .all(new Date(window.from).toISOString(), until) as Job[];
     const runs: AnalyticsRun[] = [];
-    const findings = new Map<string, ObservedFinding>();
+    const findings = new FindingHistory();
     for (const job of jobs) {
       const result =
         job.state === 'DONE' || job.published_review_id !== null
           ? this.reviews.getReviewArtifact(job.id)?.result
           : undefined;
       if (result) {
-        observe(findings, job, result, until);
+        findings.observe(job, result, until);
       }
       if (!job.selected) {
         continue;
@@ -210,9 +136,9 @@ export class ReviewAnalyticsRepository {
         jobs.length > 0 ||
         Boolean(this.database.prepare('SELECT 1 FROM review_jobs LIMIT 1').get()),
       runs: runs.reverse(),
-      findings: [...findings.values()].filter(
-        (item) => selected.has(item.first.id) || item.state !== 'fixed',
-      ),
+      findings: findings
+        .observations()
+        .filter((item) => selected.has(item.first.id) || item.state !== 'fixed'),
     };
   }
 }
