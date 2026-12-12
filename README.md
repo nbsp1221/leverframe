@@ -65,6 +65,12 @@ Open [Reviews](http://127.0.0.1:6572/en/reviews) or the equivalent path on your 
 4. Open a non-draft PR, mark a draft ready for review, or push a new commit to an open non-draft PR. Look for the check on GitHub and the matching run in **Reviews**. Review the reported evidence and any skipped checks. A review can finish without findings.
 5. Push a correction to the same PR to exercise follow-up review. Leverframe checks prior findings against the new head.
 
+### Reading the evidence
+
+Expand **View evidence** on a finding to see its related checks. **Before** and **After** identify the revisions reported by the reviewer. Leverframe matches each cited check to a command in the current attempt and checks its exit status. The model interprets the output, the revision tested and whether a behavior change violates the contract. A failing check alone does not establish a defect.
+
+A **Code path** finding explains the defect directly from the code. If execution records are missing or ambiguous, Leverframe omits unsupported claims, keeps independently supported findings and marks the review incomplete. Raw execution logs stay in the private dashboard.
+
 ### Troubleshooting
 
 | Symptom                                                       | First check                                                                                                                                                                                              |

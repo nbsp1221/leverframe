@@ -383,6 +383,7 @@ export function fixtureDetailResponse(
         title: `Finding ${index + 1}: verify the review boundary`,
         explanation: 'The persisted finding explanation is shown without translation.',
         suggested_action: 'Confirm the boundary and add a regression test.',
+        check_ids: index === 0 ? ['C1'] : [],
         evidence: `Evidence excerpt for finding ${index + 1}.`,
         file: `src/review/finding-${index + 1}.ts`,
         line: 40 + index,
@@ -468,7 +469,16 @@ export function fixtureDetailResponse(
       limitations:
         state.scenario === 'incomplete-coverage' ? ['Some changed files were omitted.'] : [],
       tests_run: artifactAvailable
-        ? [{ command: 'pnpm test', status: 'passed' as const, evidence: 'Fixture test evidence.' }]
+        ? [
+            {
+              id: 'C1',
+              revision: 'after' as const,
+              execution: { attempt: 1, sequence: 3, exit_code: 0 },
+              command: 'pnpm test',
+              status: 'passed' as const,
+              evidence: 'Fixture test evidence.',
+            },
+          ]
         : [],
     },
     review_evaluation: reviewEvaluation,

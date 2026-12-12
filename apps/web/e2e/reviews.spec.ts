@@ -105,6 +105,8 @@ test.describe('review shell fixtures', () => {
     await expect(
       finding.getByText('Evidence excerpt for finding 1.', { exact: true }),
     ).toBeVisible();
+    await expect(finding.getByText('After', { exact: true })).toBeVisible();
+    await expect(finding.getByText('Fixture test evidence.', { exact: true })).toBeVisible();
     let evidenceBox = await evidence.boundingBox();
     let evaluateBox = await evaluate.boundingBox();
     if (!evidenceBox || !evaluateBox) {

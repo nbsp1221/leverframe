@@ -344,6 +344,9 @@ function EvidenceDisclosure({
   detail: ReviewDetail;
   t: Translator;
 }) {
+  const checks = detail.artifact.tests_run.filter(
+    (check) => check.execution && check.id && finding.check_ids?.includes(check.id),
+  );
   return (
     <Collapsible className="contents">
       <CollapsibleTrigger className="order-1 inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-link transition-colors hover:bg-muted hover:text-link">
@@ -352,7 +355,26 @@ function EvidenceDisclosure({
       </CollapsibleTrigger>
       <CollapsibleContent className="order-2 mt-1 w-full basis-full">
         <div className="max-w-5xl rounded-xl border border-border/70 bg-surface-subtle p-4 text-sm leading-6 sm:p-5">
+          {finding.code_path && !checks.length ? (
+            <p className="mb-1.5 text-xs font-semibold text-muted-foreground">{t('codePath')}</p>
+          ) : null}
           <p className="max-w-4xl whitespace-pre-wrap break-words">{finding.evidence}</p>
+          {checks.length ? (
+            <ul className="mt-3 space-y-2">
+              {checks.map((check) => (
+                <li key={check.id} className="rounded-lg border bg-background px-3 py-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold">{t(`check_${check.revision}`)}</span>
+                    <Badge variant="outline">{t(check.status)}</Badge>
+                  </div>
+                  <p className="mt-1 break-words">{check.evidence}</p>
+                  <code className="block break-all text-xs text-muted-foreground">
+                    {check.command}
+                  </code>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           <div className="mt-4 max-w-4xl border-t border-border/70 pt-4">
             <p className="text-xs font-semibold text-muted-foreground">{t('suggestedAction')}</p>
             <p className="mt-1.5 whitespace-pre-wrap break-words">{finding.suggested_action}</p>
@@ -464,9 +486,10 @@ function VerificationDetails({ detail, t }: { detail: ReviewDetail; t: Translato
             <p className="font-semibold">{t('testsRun')}</p>
             <div className="mt-2 divide-y divide-border/70 border-y border-border/70">
               {detail.artifact.tests_run.map((test) => (
-                <Collapsible key={test.command}>
+                <Collapsible key={test.id ?? test.command}>
                   <CollapsibleTrigger className="flex w-full min-w-0 items-center justify-between gap-3 py-3 text-left">
                     <span className="min-w-0 truncate">
+                      {test.revision ? `${t(`check_${test.revision}`)} · ` : ''}
                       <code>{test.command}</code> · {t(test.status)}
                     </span>
                     <ChevronDownIcon className="size-4 shrink-0" aria-hidden="true" />
