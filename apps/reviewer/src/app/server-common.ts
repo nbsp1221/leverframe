@@ -250,6 +250,8 @@ export function detailResponse(c: Context, database: JobDatabase, id: number) {
         explanation: finding.explanation,
         suggested_action: finding.suggested_action,
         evidence: finding.evidence,
+        check_ids: finding.check_ids,
+        code_path: finding.code_path,
         file: finding.file,
         line: finding.line,
         state: known.get(fingerprint)?.state.toLowerCase() ?? null,

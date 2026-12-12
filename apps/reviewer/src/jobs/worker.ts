@@ -17,6 +17,7 @@ import {
   renderFailedComment,
   renderProgressComment,
   renderSupersededComment,
+  reviewCheckOutput,
   sanitizeCheckError,
 } from '../review/status-comment.js';
 import type { ManualCommand } from './command.js';
@@ -387,7 +388,6 @@ export class ReviewWorker {
         throw new Error('review job could not enter PUBLISHING');
       }
       phase = 'PUBLISHING';
-      const { findingCount, findingLabel, stillPresentCount } = findingStatus(review.result);
       const reviewId = await this.#publishReview({
         github,
         job,
@@ -403,23 +403,7 @@ export class ReviewWorker {
         conclusion: reviewConclusion(review.result),
         detailsUrl,
         installationId: job.installationId,
-        output: {
-          summary: `${
-            reviewId === undefined
-              ? stillPresentCount > 0
-                ? `${stillPresentCount} previously reported ${stillPresentCount === 1 ? 'finding remains' : 'findings remain'} unresolved.`
-                : 'No new findings were identified in the incremental changes.'
-              : `Published ${findingCount} ${findingLabel} in GitHub review ${reviewId}.`
-          }`,
-          title:
-            findingCount === 0
-              ? stillPresentCount > 0
-                ? `${stillPresentCount} existing ${stillPresentCount === 1 ? 'finding is' : 'findings are'} still present`
-                : reviewMode === 'incremental'
-                  ? 'Incremental review completed with no new findings'
-                  : 'Code review completed with no findings'
-              : `${reviewMode === 'incremental' ? 'Incremental review' : 'Code review'} completed with ${findingCount} ${findingLabel}`,
-        },
+        output: reviewCheckOutput(review.result, reviewMode, reviewId),
         repository: job.repository,
       });
       statusCommentId = await this.#writeStatusComment({
@@ -853,20 +837,6 @@ function reviewDetailsUrl(
   return statusCommentId === undefined
     ? pullRequestUrl
     : `${pullRequestUrl}#issuecomment-${statusCommentId}`;
-}
-
-function findingStatus(result: ReviewResult): {
-  findingCount: number;
-  findingLabel: string;
-  stillPresentCount: number;
-} {
-  const findingCount = result.findings.length;
-  return {
-    findingCount,
-    findingLabel: findingCount === 1 ? 'finding' : 'findings',
-    stillPresentCount:
-      result.finding_updates?.filter((update) => update.status === 'still_present').length ?? 0,
-  };
 }
 
 function logCompletion(job: ReviewJob, reviewId: number | undefined): void {

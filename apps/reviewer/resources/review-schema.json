@@ -50,7 +50,9 @@
           "title": { "type": "string" },
           "explanation": { "type": "string" },
           "evidence": { "type": "string" },
-          "suggested_action": { "type": "string" }
+          "suggested_action": { "type": "string" },
+          "check_ids": { "type": "array", "items": { "type": "string" } },
+          "code_path": { "type": ["string", "null"] }
         },
         "required": [
           "severity",
@@ -60,7 +62,9 @@
           "title",
           "explanation",
           "evidence",
-          "suggested_action"
+          "suggested_action",
+          "check_ids",
+          "code_path"
         ]
       }
     },
@@ -70,6 +74,8 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "id": { "type": "string", "pattern": "^C[1-9][0-9]*$" },
+          "revision": { "type": "string", "enum": ["before", "after", "other"] },
           "command": { "type": "string" },
           "status": {
             "type": "string",
@@ -77,7 +83,7 @@
           },
           "evidence": { "type": "string" }
         },
-        "required": ["command", "status", "evidence"]
+        "required": ["command", "status", "evidence", "id", "revision"]
       }
     },
     "limitations": { "type": "array", "items": { "type": "string" } }

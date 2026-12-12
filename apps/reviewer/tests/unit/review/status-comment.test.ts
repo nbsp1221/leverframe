@@ -6,6 +6,7 @@ import {
   renderFailedComment,
   renderProgressComment,
   renderSupersededComment,
+  reviewCheckOutput,
 } from '../../../src/review/status-comment.js';
 
 const job: ReviewJob = {
@@ -43,6 +44,14 @@ const result: ReviewResult = {
 };
 
 describe('review status comments', () => {
+  it('does not present unverified evidence as a clean incremental review', () => {
+    const incomplete = { ...result, coverage: { ...result.coverage!, complete: false } };
+    expect(reviewCheckOutput(incomplete, 'incremental', undefined).title).toBe(
+      'Code review incomplete',
+    );
+    expect(reviewCheckOutput(result, 'incremental', undefined).title).toContain('no new findings');
+  });
+
   it('renders progress and superseded states with the check link', () => {
     expect(renderProgressComment(job, 123)).toContain('⏳ Reviewing `bbbbbbb`');
     expect(renderSupersededComment(job, 123)).toContain('⚪ Review superseded by a newer commit');
@@ -147,6 +156,7 @@ describe('review status comments', () => {
     });
 
     expect(comment).toContain('⚪ Review completed');
+    expect(comment).toContain('Review incomplete.');
     expect(comment).toContain('1 of 2 changed files reviewed · 1 omitted');
   });
 

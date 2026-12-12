@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { reviewCheckSchema } from '@repo/contracts';
 import { z } from 'zod';
 import { productName } from '../identity.js';
 
@@ -22,6 +23,8 @@ export const reviewResultSchema = z.object({
     .optional(),
   findings: z.array(
     z.object({
+      check_ids: z.array(z.string()).optional(),
+      code_path: z.string().nullable().optional(),
       confidence: z.enum(['high', 'medium', 'low']),
       evidence: z.string(),
       explanation: z.string(),
@@ -34,13 +37,7 @@ export const reviewResultSchema = z.object({
   ),
   limitations: z.array(z.string()),
   summary: z.string(),
-  tests_run: z.array(
-    z.object({
-      command: z.string(),
-      evidence: z.string(),
-      status: z.enum(['passed', 'failed', 'not_run']),
-    }),
-  ),
+  tests_run: z.array(reviewCheckSchema),
 });
 
 export type ReviewResult = z.infer<typeof reviewResultSchema>;
@@ -211,6 +208,22 @@ function renderInlineCode(value: string): string {
   return `${fence}${renderTableCell(paddedValue)}${fence}`;
 }
 
+export function renderFindingEvidence(
+  finding: ReviewResult['findings'][number],
+  checks: ReviewResult['tests_run'],
+): string {
+  const related = checks.filter(
+    (check) => check.execution && check.id && finding.check_ids?.includes(check.id),
+  );
+  const label = related.length === 0 && finding.code_path ? 'Code path' : 'Evidence';
+  const lines = related.map((check) => {
+    const revision =
+      check.revision === 'before' ? 'Before' : check.revision === 'after' ? 'After' : 'Check';
+    return `- **${revision} · ${check.status}** — ${check.evidence}`;
+  });
+  return [`**${label}:** ${finding.evidence}`, ...lines].join('\n');
+}
+
 export function renderReview(
   result: ReviewResult,
   inlineFindingIndexes: ReadonlySet<number> = new Set(),
@@ -219,7 +232,12 @@ export function renderReview(
 
   sections.push('', '### Findings');
   if (result.findings.length === 0) {
-    sections.push('', 'No actionable defects found.');
+    sections.push(
+      '',
+      result.coverage?.complete === false
+        ? 'No findings reported. Review coverage is incomplete.'
+        : 'No actionable defects found.',
+    );
   } else {
     if (inlineFindingIndexes.size > 0) {
       sections.push(
@@ -239,7 +257,7 @@ export function renderReview(
         '',
         finding.explanation,
         '',
-        `**Evidence:** ${finding.evidence}`,
+        renderFindingEvidence(finding, result.tests_run),
         '',
         `**Suggested action:** ${finding.suggested_action}`,
       );
@@ -267,8 +285,9 @@ export function renderReview(
     sections.push('| Status | Check | Evidence |', '| --- | --- | --- |');
     for (const test of result.tests_run) {
       const status = test.status === 'not_run' ? 'not run' : test.status;
+      const revision = test.revision && test.revision !== 'other' ? `${test.revision} · ` : '';
       sections.push(
-        `| ${checkStatusMarkers[test.status]} **${status}** | ${renderInlineCode(test.command)} | ${renderTableCell(test.evidence)} |`,
+        `| ${checkStatusMarkers[test.status]} **${status}** | ${revision}${renderInlineCode(test.command)} | ${renderTableCell(test.evidence)} |`,
       );
     }
     sections.push('', '</details>');

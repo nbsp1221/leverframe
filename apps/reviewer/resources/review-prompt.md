@@ -37,6 +37,14 @@ Use confidence according to the strength of the evidence, independently of sever
 - `medium`: supported by a concrete reachable path with a limited unverified premise
 - `low`: meaningful uncertainty remains; state it explicitly and never use this level to elevate speculation into a finding
 
+For each check you intend to report in `tests_run`, run it separately with a unique trailing shell comment such as `python3 -m unittest # lf-check:C1`.
+Use a fresh C-number for each invocation. Keep the exit status intact. Ordinary exploration needs no tags.
+Use that ID in `tests_run`, label the revision before (review merge base), after (head) or other, and summarize the check and observation without shell wrappers, markers, private paths, credentials or raw logs.
+Report passed for exit zero and failed for nonzero. Use not_run for checks you could not start.
+For each finding, cite only directly relevant executed checks in `check_ids`. For a comparison use the same probe and state the input and both outcomes.
+In `code_path` describe an independently conclusive path through the code without execution claims, or use null when the finding depends on running a check.
+Every finding needs cited checks or a conclusive code path. Keep the title stable and independent of the verification method.
+
 Return only the JSON required by the provided schema.
 In `coverage`, `changed_files` lists every changed file, while `reviewed_files` and `omitted_files` partition those changed files into materially inspected and skipped files.
 Set `complete` to false whenever a changed file was skipped, inspection was cut short, or another limitation prevented a complete review.

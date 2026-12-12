@@ -53,6 +53,8 @@ const result = {
     {
       confidence: 'high' as const,
       evidence: 'stored context',
+      check_ids: ['C1'],
+      code_path: null,
       explanation: 'bad path',
       file: 'src/a.ts',
       line: 12,
@@ -63,7 +65,16 @@ const result = {
   ],
   limitations: [],
   summary: 'one finding',
-  tests_run: [],
+  tests_run: [
+    {
+      id: 'C1',
+      revision: 'after' as const,
+      command: 'probe',
+      status: 'failed' as const,
+      evidence: 'Wrong result',
+      execution: { attempt: 1, sequence: 2, exit_code: 1 },
+    },
+  ],
 };
 const cleanup: Array<() => void> = [];
 
@@ -278,6 +289,8 @@ describe('versioned reviewer API contracts', () => {
       await (await fetch(`${url}/api/v1/reviews/${job.id}`)).json(),
     );
     expect(detail.artifact.available).toBe(true);
+    expect(detail.artifact.findings[0]?.check_ids).toEqual(['C1']);
+    expect(detail.artifact.tests_run).toEqual(result.tests_run);
     const firstFinding = result.findings[0];
     if (firstFinding === undefined) {
       throw new Error('fixture finding is missing');

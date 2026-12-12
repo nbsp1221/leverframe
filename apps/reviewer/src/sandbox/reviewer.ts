@@ -5,6 +5,7 @@ import type { ExecutionTraceStore } from '../execution/trace.js';
 import { CodexExecutionRecorder } from '../execution/codex-events.js';
 import { reviewProtocol, reviewerSandboxName } from '../identity.js';
 import { type ReviewableLines, parseReviewableLines } from '../review/diff-lines.js';
+import { linkReviewChecks } from '../review/evidence.js';
 import {
   type ReviewResult,
   findingFingerprint,
@@ -178,7 +179,14 @@ export class SandboxReviewer {
           ? ''
           : `\n\nPreviously reported findings:\n\`\`\`json\n${JSON.stringify(
               previousResult.findings.map((finding) => ({
-                ...finding,
+                title: finding.title,
+                file: finding.file,
+                line: finding.line,
+                explanation: finding.explanation,
+                evidence: finding.evidence,
+                suggested_action: finding.suggested_action,
+                severity: finding.severity,
+                confidence: finding.confidence,
                 fingerprint: findingFingerprint(finding),
               })),
               null,
@@ -261,7 +269,12 @@ export class SandboxReviewer {
         timeoutMilliseconds: 60_000,
       });
       const rawResult = reviewResultSchema.parse(JSON.parse(output.stdout));
-      const validatedResult = validateFindingUpdates(rawResult, previousResult);
+      const linked = linkReviewChecks(
+        rawResult,
+        this.options.traceStore.read(input.jobId, input.attempt).events,
+        input.attempt,
+      );
+      const validatedResult = validateFindingUpdates(linked, previousResult);
       const result = removePreviouslyReportedFindings(
         validatedResult,
         previousResult,

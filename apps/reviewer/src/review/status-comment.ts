@@ -29,6 +29,47 @@ export function renderProgressComment(job: ReviewStatusJob, checkRunId: number):
   ].join('\n');
 }
 
+export function reviewCheckOutput(
+  result: ReviewResult,
+  mode: 'full' | 'incremental',
+  reviewId: number | undefined,
+): { title: string; summary: string } {
+  const count = result.findings.length;
+  const label = count === 1 ? 'finding' : 'findings';
+  const published =
+    reviewId === undefined
+      ? undefined
+      : `Published ${count} ${label} in GitHub review ${reviewId}.`;
+  if (result.coverage?.complete === false) {
+    return {
+      title: 'Code review incomplete',
+      summary:
+        published ?? 'Some changes or evidence could not be verified. See the review details.',
+    };
+  }
+  const remaining =
+    result.finding_updates?.filter((update) => update.status === 'still_present').length ?? 0;
+  if (count === 0 && remaining > 0) {
+    return {
+      title: `${remaining} existing ${remaining === 1 ? 'finding is' : 'findings are'} still present`,
+      summary:
+        published ??
+        `${remaining} previously reported ${remaining === 1 ? 'finding remains' : 'findings remain'} unresolved.`,
+    };
+  }
+  const title = mode === 'incremental' ? 'Incremental review' : 'Code review';
+  const outcome =
+    count === 0
+      ? mode === 'incremental'
+        ? 'no new findings'
+        : 'no findings'
+      : `${count} ${label}`;
+  return {
+    title: `${title} completed with ${outcome}`,
+    summary: published ?? 'No new findings were identified in the incremental changes.',
+  };
+}
+
 export function renderCompletedComment(input: {
   checkRunId: number;
   durationMilliseconds: number;
@@ -114,6 +155,9 @@ export function renderCompletedComment(input: {
     `- ${findingDescription}`,
     ...lifecycle,
     ...coverageLine,
+    ...(coverage?.complete === false
+      ? ['- Review incomplete. Some changes or evidence could not be verified.']
+      : []),
     `- Verification: ${verificationDescription}`,
     '',
     `[Changes \`${reviewBaseShort}..${headShort}\`](https://github.com/${input.job.repository}/compare/${input.reviewBaseSha}...${input.job.headSha}) · [Commit \`${headShort}\`](https://github.com/${input.job.repository}/commit/${input.job.headSha}) · ${reviewLink}[View check run](https://github.com/${input.job.repository}/runs/${input.checkRunId})`,

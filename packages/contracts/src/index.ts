@@ -205,7 +205,24 @@ export const reviewMetricsResponseSchema = z.object({
   failure_rate: z.number().min(0).max(1).nullable(),
 });
 
+export const reviewCheckSchema = z.object({
+  id: z.string().optional(),
+  revision: z.enum(['before', 'after', 'other']).optional(),
+  command: z.string(),
+  status: z.enum(['passed', 'failed', 'not_run']),
+  evidence: z.string(),
+  execution: z
+    .object({
+      attempt: z.number().int().positive(),
+      sequence: z.number().int().positive(),
+      exit_code: z.number().int(),
+    })
+    .optional(),
+});
+
 export const reviewFindingSchema = z.object({
+  check_ids: z.array(z.string()).optional(),
+  code_path: z.string().nullable().optional(),
   fingerprint: z.string().regex(/^[0-9a-f]{16}$/),
   severity: z.enum(['critical', 'high', 'medium', 'low']),
   confidence: z.enum(['high', 'medium', 'low']),
@@ -300,13 +317,7 @@ export const reviewDetailSchema = z.object({
       })
       .nullable(),
     limitations: z.array(z.string()),
-    tests_run: z.array(
-      z.object({
-        command: z.string(),
-        status: z.enum(['passed', 'failed', 'not_run']),
-        evidence: z.string(),
-      }),
-    ),
+    tests_run: z.array(reviewCheckSchema),
   }),
   review_evaluation: reviewEvaluationSchema.nullable(),
 });

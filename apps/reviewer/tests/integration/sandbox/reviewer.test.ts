@@ -120,6 +120,63 @@ describe('SandboxReviewer', () => {
     },
   );
 
+  it('persists host-linked checks and keeps their IDs local to this review', async () => {
+    const output = {
+      findings: [
+        {
+          confidence: 'high',
+          severity: 'medium',
+          file: 'shipping.py',
+          line: 2,
+          title: 'Shipping fee changed',
+          explanation: 'The predicate excludes 100.',
+          suggested_action: 'Restore the inclusive comparison.',
+          evidence: 'Fee was eight.',
+          check_ids: ['C1'],
+          code_path: null,
+        },
+      ],
+      summary: 'One finding.',
+      limitations: [],
+      tests_run: [
+        {
+          id: 'C1',
+          revision: 'after',
+          command: 'probe',
+          status: 'failed',
+          evidence: 'Fee was eight.',
+        },
+      ],
+    };
+    const { reviewer, request, prepared } = makeReview(output);
+    vi.mocked(runStreamingProcess).mockImplementationOnce((_command, _args, options) => {
+      const item = {
+        id: 'item_1',
+        type: 'command_execution',
+        command: "/bin/bash -lc 'probe # lf-check:C1'",
+      };
+      options?.onStdout?.(JSON.stringify({ type: 'item.started', item }) + '\n');
+      options?.onStdout?.(
+        JSON.stringify({
+          type: 'item.completed',
+          item: { ...item, status: 'failed', exit_code: 1 },
+        }),
+      );
+      return Promise.resolve({ stderr: '', stdout: '' });
+    });
+    const { result, path } = await reviewer.review(request);
+    expect(result.tests_run[0]?.execution).toMatchObject({ attempt: 1, exit_code: 1 });
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual(result);
+    await reviewer.review({
+      ...request,
+      attempt: 2,
+      reviewMode: 'incremental',
+      previousResult: result,
+    });
+    expect(prepared[1]?.prompt).toContain('Shipping fee changed');
+    expect(prepared[1]?.prompt).not.toContain('"check_ids"');
+  });
+
   it.each([
     ['401 Unauthorized from upstream', 'Codex exited', 'Codex authentication failed'],
     [undefined, 'Please run codex login', 'Codex authentication failed'],
@@ -139,7 +196,9 @@ describe('SandboxReviewer', () => {
   );
 });
 
-function makeReview() {
+function makeReview(
+  output: object = { findings: [], limitations: [], summary: 'No defects.', tests_run: [] },
+) {
   const root = mkdtempSync(join(tmpdir(), 'leverframe-reviewer-'));
   temporaryDirectories.push(root);
   const resourcesDirectory = join(root, 'image-resources');
@@ -155,7 +214,7 @@ function makeReview() {
     if (arguments_[0] === 'exec' && arguments_.includes('cat')) {
       return Promise.resolve({
         stderr: '',
-        stdout: '{"findings":[],"limitations":[],"summary":"No defects.","tests_run":[]}',
+        stdout: JSON.stringify(output),
       });
     }
     if (arguments_.includes('rev-parse')) {
