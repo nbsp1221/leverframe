@@ -250,6 +250,12 @@ export class CodexExecutionRecorder {
 
   #completeOrphanCommands(status: string): void {
     for (const [itemId, started] of this.#commandStarts) {
+      // An omitted event has no readable item ID. A parallel check may still
+      // complete, so keep it pending until its own completion or turn end.
+      if (status === 'event_omitted' && started.tag) {
+        continue;
+      }
+      this.#commandStarts.delete(itemId);
       this.#append({
         type: 'command_completed',
         itemId,
@@ -258,7 +264,6 @@ export class CodexExecutionRecorder {
         durationMilliseconds: Date.now() - started.startedAt,
       });
     }
-    this.#commandStarts.clear();
   }
 
   #recordOversizedNotice(): void {

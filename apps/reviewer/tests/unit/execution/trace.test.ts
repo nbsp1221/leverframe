@@ -127,6 +127,21 @@ describe('execution trace', () => {
     ).toEqual(['MALFORMED_CODEX_EVENT', 'UNKNOWN_CODEX_EVENT']);
   });
 
+  it('links a parallel check that completes after a different oversized event', () => {
+    const recorder = new CodexExecutionRecorder(fixture(), 12, 1);
+    const item = { id: 'probe', type: 'command_execution', command: 'test # lf-check:C1' };
+    recorder.write(JSON.stringify({ type: 'item.started', item }) + '\n');
+    recorder.write('x'.repeat(1024 * 1024 + 1) + '\n');
+    recorder.write(
+      JSON.stringify({
+        type: 'item.completed',
+        item: { ...item, status: 'failed', exit_code: 1 },
+      }) + '\n',
+    );
+    recorder.stop();
+    expect(recorder.checks.get('C1')).toMatchObject({ exit_code: 1, attempt: 1 });
+  });
+
   it('bounds oversized raw lines and closes commands whose completion event is unavailable', () => {
     const store = fixture();
     const recorder = new CodexExecutionRecorder(store, 12, 1);

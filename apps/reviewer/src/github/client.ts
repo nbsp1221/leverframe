@@ -11,7 +11,7 @@ import {
   findingPublicationMarker,
   parseFindingPublicationMarker,
 } from '../review/publication.js';
-import { renderReview } from '../review/result.js';
+import { findingFingerprint, renderReview } from '../review/result.js';
 import type { GitHubAppCredentials } from './credentials.js';
 import { githubRetryDelayMilliseconds, withGitHubRetry } from './retry.js';
 
@@ -388,6 +388,17 @@ export class GitHubAppClient {
     );
   }
 
+  async findPublishedReviewId(job: PullRequestTarget & { id: number; headSha: string }) {
+    const [owner, repository] = splitRepository(job.repository);
+    return this.#findReview({
+      marker: reviewPublicationMarker(job.id, job.headSha),
+      octokit: await this.#app.getInstallationOctokit(job.installationId),
+      owner,
+      pullRequestNumber: job.pullRequestNumber,
+      repository,
+    });
+  }
+
   async publishReview(input: {
     expectedHeadSha: string;
     installationId: number;
@@ -417,7 +428,9 @@ export class GitHubAppClient {
 
     const marker = reviewPublicationMarker(input.jobId, input.expectedHeadSha);
     const expectedFingerprints = new Set(
-      (input.inlineComments ?? []).map((comment) => comment.fingerprint),
+      input.knownReviewId !== undefined
+        ? input.result.findings.map(findingFingerprint)
+        : (input.inlineComments ?? []).map((comment) => comment.fingerprint),
     );
     if (input.knownReviewId !== undefined) {
       return {

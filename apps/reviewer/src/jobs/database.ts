@@ -726,6 +726,13 @@ export class JobDatabase {
     return row?.attempt === input.attempt;
   }
 
+  hasQueuedJobs(): boolean {
+    return (
+      this.#database.prepare("SELECT 1 FROM review_jobs WHERE state = 'QUEUED' LIMIT 1").get() !==
+      undefined
+    );
+  }
+
   claimNextJob(): ReviewJob | undefined {
     const row = this.#database
       .prepare(`

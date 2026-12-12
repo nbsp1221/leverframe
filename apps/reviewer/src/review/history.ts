@@ -61,6 +61,7 @@ export class FindingHistory {
         });
       } else if (known && known.observation.first.id !== id && job.state === 'DONE') {
         known.finding = finding;
+        known.observation.severity = finding.severity;
         known.observation.state = 'still_present';
         known.observation.latest = point;
       }

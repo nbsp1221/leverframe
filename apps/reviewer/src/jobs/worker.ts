@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ReviewModelSettings } from '@repo/contracts/review-settings';
-import type { CredentialStore } from '../github/credentials.js';
+import type { CredentialStore, GitHubAppCredentials } from '../github/credentials.js';
 import type { ReviewableLines } from '../review/diff-lines.js';
 import type { SandboxReviewer } from '../sandbox/reviewer.js';
 import { GitHubAppClient } from '../github/client.js';
@@ -147,10 +147,23 @@ export class ReviewWorker {
     active.controller.abort();
   }
 
+  #readyCredentials(): GitHubAppCredentials | undefined {
+    if (!this.options.database.hasQueuedJobs() || !this.options.credentials.exists()) {
+      return undefined;
+    }
+    try {
+      return this.options.credentials.read();
+    } catch {
+      // A partial restore can leave all files present but unreadable.
+      return undefined;
+    }
+  }
+
   async #loop(): Promise<void> {
     while (this.#running) {
-      const job = this.options.database.claimNextJob();
-      if (job === undefined) {
+      const credentials = this.#readyCredentials();
+      const job = credentials && this.options.database.claimNextJob();
+      if (!credentials || !job) {
         await new Promise<void>((resolve) => {
           setTimeout(resolve, 1_000);
         });
@@ -158,7 +171,7 @@ export class ReviewWorker {
       }
 
       try {
-        await this.#process(job);
+        await this.#process(job, credentials);
       } catch (error) {
         // Cancellation/status finalization is best effort. A failure there
         // must not terminate supervision for later jobs.
@@ -182,7 +195,7 @@ export class ReviewWorker {
     }
   }
 
-  async #process(job: ReviewJob): Promise<void> {
+  async #process(job: ReviewJob, credentials: GitHubAppCredentials): Promise<void> {
     const controller = new AbortController();
     const activeKey = pullRequestKey(job);
     this.#activeReviews.set(activeKey, {
@@ -200,11 +213,7 @@ export class ReviewWorker {
     try {
       // Capture before any asynchronous preparation so a save cannot change an active run.
       const modelSettings = this.options.getModelSettings?.();
-      if (!this.options.credentials.exists()) {
-        throw new Error('GitHub App credentials are not configured');
-      }
-
-      github = new GitHubAppClient(this.options.credentials.read());
+      github = new GitHubAppClient(credentials);
       if (checkRunId === undefined) {
         checkRunId = await github.createQueuedCheckRun({
           headSha: job.headSha,
@@ -268,90 +277,107 @@ export class ReviewWorker {
         statusCommentId: pullRequestState.statusCommentId,
       });
 
-      const jobDirectory = join(this.options.jobsDirectory, String(job.id));
       const previousReview = this.options.database.findPreviousCompletedReview(job);
       let { previousResult, reviewBaseSha, reviewMode } = selectReviewContext({
         baseSha: pullRequest.baseSha,
         forceFull: job.action === 'manual_full',
         ...(previousReview === undefined ? {} : { previousReview }),
       });
-      mkdirSync(jobDirectory, { recursive: true, mode: 0o700 });
-      const policyInstructions = await this.#loadPolicyInstructions({
-        defaultBranch: pullRequest.defaultBranch,
-        github,
-        job,
-      });
-      const installationToken = await github.createRepositoryReadToken({
-        allowedOwnerId: this.options.allowedOwnerId,
-        installationId: job.installationId,
-        repositoryId: pullRequest.repositoryId,
-      });
+      // GitHub may have accepted the review just before the worker stopped,
+      // including before its ID was committed locally.
+      const knownReviewId =
+        job.publishedReviewId ??
+        (job.artifactHash ? await github.findPublishedReviewId(job) : undefined);
+      let result: ReviewResult;
+      let reviewableLines: ReviewableLines = new Map();
+      if (knownReviewId !== undefined) {
+        const stored = this.options.database.getReviewArtifact(job.id)?.result;
+        if (!stored) {
+          throw new Error('The published review artifact is unavailable');
+        }
+        result = stored;
+      } else {
+        const jobDirectory = join(this.options.jobsDirectory, String(job.id));
+        mkdirSync(jobDirectory, { recursive: true, mode: 0o700 });
+        const policyInstructions = await this.#loadPolicyInstructions({
+          defaultBranch: pullRequest.defaultBranch,
+          github,
+          job,
+        });
+        const installationToken = await github.createRepositoryReadToken({
+          allowedOwnerId: this.options.allowedOwnerId,
+          installationId: job.installationId,
+          repositoryId: pullRequest.repositoryId,
+        });
 
-      const transitionedToSandbox = this.options.database.updateJob({
-        attempt: job.attempt ?? 0,
-        expectedStates: ['CHECKING_OUT'],
-        id: job.id,
-        state: 'SANDBOX_CREATING',
-      });
-      if (!transitionedToSandbox) {
-        throw new Error('review job could not enter SANDBOX_CREATING');
+        const transitionedToSandbox = this.options.database.updateJob({
+          attempt: job.attempt ?? 0,
+          expectedStates: ['CHECKING_OUT'],
+          id: job.id,
+          state: 'SANDBOX_CREATING',
+        });
+        if (!transitionedToSandbox) {
+          throw new Error('review job could not enter SANDBOX_CREATING');
+        }
+        phase = 'SANDBOX_CREATING';
+        const transitionedToReview = this.options.database.updateJob({
+          attempt: job.attempt ?? 0,
+          expectedStates: ['SANDBOX_CREATING'],
+          id: job.id,
+          state: 'REVIEWING',
+        });
+        if (!transitionedToReview) {
+          throw new Error('review job could not enter REVIEWING');
+        }
+        phase = 'REVIEWING';
+        const review = await this.options.reviewer.review({
+          ...(modelSettings === undefined ? {} : { modelSettings }),
+          attempt: job.attempt ?? 0,
+          baseRef: pullRequest.baseRef,
+          baseSha: pullRequest.baseSha,
+          cloneUrl: pullRequest.cloneUrl,
+          headSha: pullRequest.headSha,
+          installationToken,
+          jobDirectory,
+          jobId: job.id,
+          ...(policyInstructions === undefined ? {} : { policyInstructions }),
+          ...(previousResult === undefined ? {} : { previousResult }),
+          pullRequestNumber: job.pullRequestNumber,
+          repository: job.repository,
+          reviewBaseSha,
+          reviewMode,
+          signal: controller.signal,
+          title: pullRequest.title,
+          body: pullRequest.body,
+          onUsage: (snapshot) => {
+            try {
+              this.options.database.analytics.saveAttempt(job.id, snapshot);
+            } catch {
+              console.warn(
+                `Could not save Codex usage for job ${job.id}, attempt ${snapshot.attempt}.`,
+              );
+            }
+          },
+          onPromptPrepared: (snapshot) => {
+            this.options.database.recordReviewMetadata({
+              baseSha: pullRequest.baseSha,
+              jobId: job.id,
+              model: snapshot.model,
+              prompt: snapshot.prompt,
+              reasoning: snapshot.reasoning,
+              schema: snapshot.schema,
+              pullRequestTitle: pullRequest.title,
+            });
+          },
+        });
+        if (reviewMode === 'incremental' && review.reviewMode === 'full') {
+          reviewBaseSha = pullRequest.baseSha;
+          reviewMode = 'full';
+        }
+        result = review.result;
+        reviewableLines = review.reviewableLines;
       }
-      phase = 'SANDBOX_CREATING';
-      const transitionedToReview = this.options.database.updateJob({
-        attempt: job.attempt ?? 0,
-        expectedStates: ['SANDBOX_CREATING'],
-        id: job.id,
-        state: 'REVIEWING',
-      });
-      if (!transitionedToReview) {
-        throw new Error('review job could not enter REVIEWING');
-      }
-      phase = 'REVIEWING';
-      const review = await this.options.reviewer.review({
-        ...(modelSettings === undefined ? {} : { modelSettings }),
-        attempt: job.attempt ?? 0,
-        baseRef: pullRequest.baseRef,
-        baseSha: pullRequest.baseSha,
-        cloneUrl: pullRequest.cloneUrl,
-        headSha: pullRequest.headSha,
-        installationToken,
-        jobDirectory,
-        jobId: job.id,
-        ...(policyInstructions === undefined ? {} : { policyInstructions }),
-        ...(previousResult === undefined ? {} : { previousResult }),
-        pullRequestNumber: job.pullRequestNumber,
-        repository: job.repository,
-        reviewBaseSha,
-        reviewMode,
-        signal: controller.signal,
-        title: pullRequest.title,
-        body: pullRequest.body,
-        onUsage: (snapshot) => {
-          try {
-            this.options.database.analytics.saveAttempt(job.id, snapshot);
-          } catch {
-            console.warn(
-              `Could not save Codex usage for job ${job.id}, attempt ${snapshot.attempt}.`,
-            );
-          }
-        },
-        onPromptPrepared: (snapshot) => {
-          this.options.database.recordReviewMetadata({
-            baseSha: pullRequest.baseSha,
-            jobId: job.id,
-            model: snapshot.model,
-            prompt: snapshot.prompt,
-            reasoning: snapshot.reasoning,
-            schema: snapshot.schema,
-            pullRequestTitle: pullRequest.title,
-          });
-        },
-      });
-      if (reviewMode === 'incremental' && review.reviewMode === 'full') {
-        reviewBaseSha = pullRequest.baseSha;
-        reviewMode = 'full';
-      }
-      const reviewableLines = review.reviewableLines;
+
       if (
         !(await this.#guardPublication({
           checkRunId,
@@ -364,20 +390,22 @@ export class ReviewWorker {
         return;
       }
 
-      const transitionedToValidation = this.options.database.updateJob({
-        attempt: job.attempt ?? 0,
-        expectedStates: ['REVIEWING'],
-        id: job.id,
-        state: 'VALIDATING',
-      });
-      if (!transitionedToValidation) {
-        throw new Error('review job could not enter VALIDATING');
+      if (knownReviewId === undefined) {
+        const transitionedToValidation = this.options.database.updateJob({
+          attempt: job.attempt ?? 0,
+          expectedStates: ['REVIEWING'],
+          id: job.id,
+          state: 'VALIDATING',
+        });
+        if (!transitionedToValidation) {
+          throw new Error('review job could not enter VALIDATING');
+        }
+        phase = 'VALIDATING';
+        this.options.database.recordReviewArtifact(job.id, result);
       }
-      phase = 'VALIDATING';
-      this.options.database.recordReviewArtifact(job.id, review.result);
       const transitionedToPublishing = this.options.database.updateJob({
         attempt: job.attempt ?? 0,
-        expectedStates: ['VALIDATING'],
+        expectedStates: [knownReviewId === undefined ? 'VALIDATING' : 'CHECKING_OUT'],
         id: job.id,
         state: 'PUBLISHING',
       });
@@ -388,7 +416,8 @@ export class ReviewWorker {
       const reviewId = await this.#publishReview({
         github,
         job,
-        result: review.result,
+        result,
+        knownReviewId,
         reviewableLines,
         reviewMode,
         signal: controller.signal,
@@ -397,10 +426,10 @@ export class ReviewWorker {
       const detailsUrl = reviewDetailsUrl(job, reviewId, statusCommentId);
       await github.completeCheckRun({
         checkRunId,
-        conclusion: reviewConclusion(review.result),
+        conclusion: reviewConclusion(result),
         detailsUrl,
         installationId: job.installationId,
-        output: reviewCheckOutput(review.result, reviewMode, reviewId),
+        output: reviewCheckOutput(result, reviewMode, reviewId),
         repository: job.repository,
       });
       statusCommentId = await this.#writeStatusComment({
@@ -408,7 +437,7 @@ export class ReviewWorker {
           checkRunId,
           durationMilliseconds: Date.now() - startedAt,
           job,
-          result: review.result,
+          result,
           reviewBaseSha,
           reviewId,
           reviewMode,
@@ -425,7 +454,7 @@ export class ReviewWorker {
         jobId: job.id,
         pullRequestNumber: job.pullRequestNumber,
         repository: job.repository,
-        updates: review.result.finding_updates ?? [],
+        updates: result.finding_updates ?? [],
       });
       if (!completed) {
         throw new Error('review job could not enter DONE');
@@ -562,11 +591,16 @@ export class ReviewWorker {
     github: GitHubAppClient;
     job: ReviewJob;
     result: ReviewResult;
+    knownReviewId: number | undefined;
     reviewableLines: ReviewableLines;
     reviewMode: 'full' | 'incremental';
     signal: AbortSignal;
   }): Promise<number | undefined> {
-    if (input.reviewMode === 'incremental' && input.result.findings.length === 0) {
+    if (
+      input.knownReviewId === undefined &&
+      input.reviewMode === 'incremental' &&
+      input.result.findings.length === 0
+    ) {
       return undefined;
     }
     const publication = prepareReviewPublication(input.result, input.reviewableLines, input.job.id);
@@ -576,9 +610,7 @@ export class ReviewWorker {
       inlineComments: publication.inlineComments,
       inlineFindingIndexes: publication.inlineFindingIndexes,
       jobId: input.job.id,
-      ...(input.job.publishedReviewId === undefined
-        ? {}
-        : { knownReviewId: input.job.publishedReviewId }),
+      ...(input.knownReviewId === undefined ? {} : { knownReviewId: input.knownReviewId }),
       pullRequestNumber: input.job.pullRequestNumber,
       repository: input.job.repository,
       result: input.result,
