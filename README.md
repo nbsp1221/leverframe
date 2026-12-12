@@ -1,75 +1,87 @@
 # Leverframe
 
-Leverframe is a local-first control plane for running AI work loops to verified completion.
+**Self-hosted GitHub pull request reviews with Codex.** Leverframe gives each review a disposable Docker Sandbox where Codex can run tests, start services and investigate a suspected defect before reporting it on GitHub. Use your existing Codex subscription and choose the model and reasoning effort from the dashboard.
 
-Frame the work. Let the system carry the loop.
+- Review new pull requests and follow-up commits automatically.
+- See evidence, suggested fixes, commands and verification limits. Some findings follow directly from the code, without a failing test.
+- Track earlier findings as the pull request changes. Inspect runs and evaluate individual findings in the private dashboard.
 
-The first vertical slice is intentionally narrow:
+For example, a PR changes a free shipping threshold from `>= 100` to `> 100`. A reviewer can run the same checkout test on both revisions and show that an order of exactly 100 now incurs a fee. Whether that warrants a fix depends on the intended policy. This is an illustrative example.
 
-```text
-pull request event
-  -> isolated Codex review
-  -> validated findings
-  -> GitHub review
-```
+## Quick start
 
-Code review is the first experiment, not the product boundary. The longer-term goal is to coordinate agents and humans across execution, verification, retry, and handoff steps until work is done, failed, cancelled, or needs a person.
+This experimental release targets one operator running trusted private repositories on a Linux host. Reviews execute repository code and send context to the configured model provider. They consume your plan allowance and local compute. Use repositories whose contributors and automation you trust. Keep the dashboard private. It has no application-level login.
 
-## Project status
+### 1. Prepare the host
 
-The first private-repository vertical loop is operational: a GitHub App webhook can create a durable job, run the configured reviewer inside a disposable Docker Sandbox, and publish a review as `leverframe[bot]`. This remains an experimental single-operator MVP and is not ready for production repositories.
-
-## Development
-
-Requirements:
-
-- Node.js 24 or newer
-- pnpm 11
-- Docker Engine and Docker Sandboxes (`sbx`)
-- An immutable review sandbox template built from `infra/reviewer-sandbox/`
-
-Install and validate the current skeleton:
+Use Docker Engine, Docker Compose v2 or later and Docker Sandboxes (`sbx` 0.39.0 or later). The supplied Compose file assumes a Linux user with UID 1000, a local `sandboxd` and the host paths shown in [compose.yaml](compose.yaml). Allow space for the template and at least 4 CPUs and 8 GiB for a review sandbox. Run the following from the repository root as the user who runs `sbx`.
 
 ```sh
-corepack pnpm install
-corepack pnpm --filter @repo/web exec playwright install chromium
-corepack pnpm check
+sbx version
+sbx daemon status
 ```
 
-Run the development CLI:
+If needed, sign in to Docker with `sbx login` and start the daemon with `sbx daemon start`. For a new installation, connect your Codex account using `sbx secret set openai --oauth`. This changes the host user's global OpenAI secret for Docker Sandboxes. Skip it if the account is already configured. No separate model API key is needed for this workflow. Check the [Codex automation guidance](https://learn.chatgpt.com/docs/auth/ci-cd-auth) before sharing a runner.
+
+### 2. Configure reviews
 
 ```sh
-corepack pnpm dev -- --help
+cp -n .env.example .env
+mkdir -p -m 700 .leverframe
+infra/reviewer-sandbox/install.sh
 ```
 
-## Configuration
+The installer builds and loads the local sandbox template. Copy its final `REVIEW_SANDBOX_TEMPLATE=...` line into `.env`, replacing the example. Set the following values before the first start.
 
-Copy the public example and set the GitHub account ID, private operator UI URL, and exact public webhook URL (including `/webhooks/github`) for your installation:
+| Setting                                      | What to enter                                                                                                       |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `GITHUB_ALLOWED_OWNER_ID`                    | Numeric ID of the repository owner. For your personal account, `gh api user --jq .id` prints it.                    |
+| `GITHUB_APP_NAME`                            | A unique name for the private GitHub App you will register.                                                         |
+| `APP_UI_BASE_URL`                            | The exact private origin you open in your browser, including scheme and port. The default works from the same host. |
+| `GITHUB_WEBHOOK_URL`                         | A public HTTPS URL ending in `/webhooks/github` forwarded to the webhook listener on port 6573.                     |
+| `REVIEW_MODEL` and `REVIEW_REASONING_EFFORT` | A model and effort available to your sandbox account. The example pair is a starting point.                         |
+| `SANDBOX_CLI_PATH`                           | Output of `command -v sbx` if different from `/usr/bin/sbx`.                                                        |
+
+Use the same absolute `APP_DATA_DIRECTORY` on the host and in the reviewer container. The example uses `.leverframe` under the current checkout. Keep the directory private and writable by the reviewer. It contains credentials, SQLite state and review artifacts.
+
+### 3. Start the services
 
 ```sh
-cp .env.example .env
+docker compose config --quiet
+docker compose build reviewer web
+docker compose up -d
+docker compose ps
 ```
 
-Runtime state, GitHub App credentials, and review artifacts live under the ignored `.leverframe/` directory by default. Environment variables are grouped by responsibility rather than product name: `APP_*` controls the process, `GITHUB_*` controls the integration, and `REVIEW_*` controls review execution.
+Open [Reviews](http://127.0.0.1:6572/en/reviews) or the equivalent path on your private origin. The web app is available while the reviewer checks the sandbox. Expose only the webhook listener publicly. See [deployment](#deployment) for the network layout.
 
-`REVIEW_SANDBOX_TEMPLATE` is required and must be the content-addressed local tag printed by the template installer. Leverframe does not fall back to Docker Sandbox's mutable default template. The template provides pinned baseline tools while Codex remains responsible for selecting repository-specific runtimes from project evidence.
+### 4. Register the app and review a PR
 
-Set both `REVIEW_MODEL` and `DEVELOPMENT_MODEL` to models available to the sandbox account. The example uses `gpt-6.3-astra` for reviews with `high` reasoning and `gpt-6.2-astra` for development. Model capacity or execution failures are reported as failed review jobs. Leverframe does not silently switch models.
+1. Choose **Set up GitHub App** on the Reviews page. The private registration path is `/setup/github`.
+2. Select **Create GitHub App**. GitHub returns you to the private callback, where Leverframe stores the credentials locally. The [registration manifest](apps/reviewer/src/github/manifest.ts) requests read access to contents, issues and metadata, and write access to checks and pull requests.
+3. Follow **Install the GitHub App** and select a trusted repository belonging to the configured owner. Registration and repository installation are separate steps.
+4. Open a non-draft PR, mark a draft ready for review, or push a new commit to an open non-draft PR. Look for the check on GitHub and the matching run in **Reviews**. Review the reported evidence and any skipped checks. A review can finish without findings.
+5. Push a correction to the same PR to exercise follow-up review. Leverframe checks prior findings against the new head.
 
-Tests are separated by execution boundary:
+### Troubleshooting
 
-- `tests/unit` contains deterministic policy and transformation tests.
-- `tests/integration` exercises SQLite, files, HTTP, and process boundaries.
-- `tests/e2e` launches the executable entry point as an external process.
+| Symptom                                                       | First check                                                                                                                                                                                              |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server exits during startup                                   | Run `docker compose logs --tail=80 reviewer`. Check the required values in `.env`, host paths and directory ownership.                                                                                   |
+| Sandbox preflight keeps retrying                              | Check `sbx daemon status` and the installed template tag. The worker retries automatically. Recreate the reviewer after changing `.env`.                                                                 |
+| GitHub credentials are incomplete                             | Restore the full matching set from your backup. Leverframe blocks registration over a partial set.                                                                                                       |
+| Callback fails                                                | Open `/setup/github` from the configured private origin and complete registration without restarting the reviewer mid-flow. Check your GitHub Apps for an existing registration before creating another. |
+| No review appears                                             | Check the repository installation, owner ID, draft state and the latest webhook delivery in GitHub. Confirm the public proxy targets port 6573.                                                          |
+| Missing models, authentication failure or exhausted allowance | Check the sandbox login and account access, then see [model settings](#code-review-model-settings). A visible model does not guarantee available capacity.                                               |
 
-Each group has a matching `test:unit`, `test:integration`, or `test:e2e` script for CI.
+`GET /healthz` reports the local worker, sandbox runtime and database checks. `GET /api/v1/status` includes the local GitHub registration state and enabled workspace features. Neither confirms a repository installation or successful model inference.
 
 ## Architecture
 
-Source modules are grouped by the responsibility that changes them:
+The reviewer in `apps/reviewer` handles GitHub events, job state, sandbox execution and publication. The Next.js app in `apps/web` provides the private dashboard. Both use the schemas in `packages/contracts`.
 
 ```text
-src/
+apps/reviewer/src/
 ├─ cli.ts       composition root and executable entry point
 ├─ app/         configuration and HTTP server
 ├─ github/      GitHub App credentials, API, manifest, and webhooks
@@ -92,15 +104,6 @@ reviewer -> host sandboxd Unix socket -> disposable Codex Docker Sandbox
 ```
 
 Docker Compose provides a reproducible Leverframe process, health reporting, and restart policy. The trusted host `sandboxd` daemon remains the execution bridge because it owns Docker Sandbox lifecycle and operator-managed Codex OAuth. The Leverframe container does not receive the host Docker socket.
-
-Validate and start the service:
-
-```sh
-docker compose config --quiet
-docker compose build reviewer web
-docker compose up -d
-docker compose ps
-```
 
 Compose runs two independently healthy services: the reviewer API listens on internal port `6571`, and the Next.js web app listens on internal port `6572`. Only Next.js (`WEB_PORT=6572`) and the webhook-only listener (`WEBHOOK_PORT=6573`) have host bindings, both loopback-only by default. The reviewer API stays inside the Compose network; set the corresponding `*_BIND_ADDRESS` values only when the deployment boundary requires it.
 
@@ -138,6 +141,10 @@ A write client should read `GET /api/v1/reviews/{reviewId}/evaluations`, pass th
 
 The generated contract documents the complete read and evaluation surface. Review execution, cancellation, retry, authentication, CORS, CLI, and MCP are intentionally outside this API version.
 
+## Reverse proxy example
+
+This example assumes the proxy can resolve the Compose service names and restricts the dashboard to the operator network. Adjust the hosts and access rules for your network.
+
 ```caddy
 app.example.com {
     @not-tailnet not remote_ip 100.64.0.0/10 fd7a:115c:a1e0::/48
@@ -153,9 +160,19 @@ api.example.com {
 }
 ```
 
-The repository does not modify or reload an operating Caddy configuration. For local testing, the ignored `compose.override.yaml` connects the required services to the existing external `caddy-network`; verify that network and the current Caddy aliases before use. Keep any host-specific Caddy file outside this repository or in an ignored local deployment directory.
+A containerized proxy needs a shared network with the services. A proxy on the host can use their loopback ports instead. The sandbox daemon directory is mounted read-only so a daemon restart can replace its socket.
 
-Before changing an operating Caddy route, save a backup, run `caddy validate --config <config>`, and inspect the rendered route priority. After explicit approval, use a graceful reload and smoke test both `https://<host>/en/reviews` and same-origin `/api/v1/status`; also verify an existing virtual host before and after the reload. Do not stop the Caddy container or reload unrelated virtual hosts. The sandbox daemon directory is mounted read-only rather than binding only the socket file, so a daemon restart can replace the socket without leaving the reviewer attached to a stale inode. Starting and supervising the host `sandboxd` process is an infrastructure prerequisite and is intentionally outside Leverframe's deployment scope.
+## Optional development workflow
+
+Reviews run without the development controller, development model, host agent skills, ticket adapter or computer connections. To use the separate development workflow, set `DEVELOPMENT_MODEL` in `.env`. The optional [development Compose file](compose.development.yaml) mounts the host skill directory read-only. Existing development installations must include it on recreation if they use the default commit and PR skill paths.
+
+```sh
+docker compose -f compose.yaml -f compose.development.yaml up -d
+```
+
+Include any local overrides explicitly when passing `-f`. For the optional ticket adapter, also configure its two host paths in `.env` and append `-f compose.multica.yaml` before `up`. The [decision inbox](docs/decision-requests.md) has its own configuration.
+
+## Template and database upgrades
 
 The reviewer requires Docker Sandboxes 0.39.0 or newer. At service startup it creates and removes a disposable canary using the configured local template, verifies the pinned baseline, sudo, the private Docker Engine, and shared-skill isolation, and starts the review worker only after that preflight succeeds.
 
@@ -182,6 +199,37 @@ docker compose up -d reviewer
 ```
 
 To roll back, stop the reviewer again, verify `SHA256SUMS`, restore the saved `state.sqlite*` files, restore the previous image and Compose file, and then start the reviewer. Migrations 2 and 3 are additive, but the database backup remains the authoritative recovery point; never run a destructive downgrade against the only copy.
+
+## Contributing
+
+Requirements:
+
+- Node.js 24 or newer
+- pnpm 11
+- Docker Engine and Docker Sandboxes (`sbx`)
+- An immutable review sandbox template built from `infra/reviewer-sandbox/`
+
+Install dependencies and run the checks.
+
+```sh
+corepack pnpm install
+corepack pnpm --filter @repo/web exec playwright install chromium
+corepack pnpm check
+```
+
+For CLI usage, run the following command.
+
+```sh
+corepack pnpm --filter @repo/reviewer dev --help
+```
+
+Tests are separated by execution boundary:
+
+- `tests/unit` contains deterministic policy and transformation tests.
+- `tests/integration` exercises SQLite, files, HTTP, and process boundaries.
+- `tests/e2e` launches the executable entry point as an external process.
+
+Each group has a matching `test:unit`, `test:integration`, or `test:e2e` script for CI.
 
 ## License
 

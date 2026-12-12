@@ -34,7 +34,7 @@ export function createGitHubManifestRegistration(
       metadata: 'read',
       pull_requests: 'write',
     },
-    description: 'A local-first control plane for running AI work loops to verified completion',
+    description: 'Self-hosted GitHub PR reviews with Codex in disposable Docker Sandboxes',
     hook_attributes: {
       active: true,
       url: webhookUrl,
