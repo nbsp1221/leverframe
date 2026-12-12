@@ -245,6 +245,14 @@
     "phase_cancelled": "취소"
   },
   "reviews": {
+    "setupSubtitle": "Leverframe은 일회용 샌드박스에서 Codex로 GitHub PR을 리뷰합니다.",
+    "setup_missing": "GitHub를 연결해 리뷰를 시작하세요",
+    "setupHelp_missing": "비공개 GitHub App을 만들고 리뷰할 저장소를 선택해 설치하세요.",
+    "registerGitHub": "GitHub App 설정",
+    "setup_incomplete": "GitHub App 인증 파일을 복원하세요",
+    "setupHelp_incomplete": "인증 파일이 일부 누락되었습니다. 웹훅을 받으려면 백업에서 인증 파일 전체를 복원하세요.",
+    "setup_registered": "첫 번째 PR을 열어 보세요",
+    "setupHelp_registered": "등록한 GitHub App을 저장소에 설치한 뒤 일반 PR을 열거나 초안 PR을 리뷰 준비 상태로 바꾸세요.",
     "title": "리뷰",
     "subtitle": "품질 평가가 필요한 리뷰부터 보고, 나머지는 필요할 때 찾아보세요.",
     "reviewHistory": "리뷰 기록",

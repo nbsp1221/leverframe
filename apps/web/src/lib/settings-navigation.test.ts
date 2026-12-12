@@ -30,6 +30,6 @@ describe('settings return navigation', () => {
     '/reviews-extra',
     undefined,
   ])('rejects external or unrelated destinations: %s', (value) => {
-    expect(settingsReturnPath(value)).toBe('/decisions');
+    expect(settingsReturnPath(value)).toBe('/reviews');
   });
 });

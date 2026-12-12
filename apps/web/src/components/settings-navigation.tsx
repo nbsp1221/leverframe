@@ -4,12 +4,13 @@ import { Sidebar, SidebarContent, SidebarGroup, SidebarHeader } from '@repo/ui/c
 import { ArrowLeftIcon, ChevronRightIcon, GitPullRequestIcon, MonitorIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
+import { use } from 'react';
 import { Link, usePathname } from '../i18n/navigation';
 import { settingsHref, settingsReturnPath } from '../lib/settings-navigation';
 import { PageFrame } from './page-frame';
 import { PageHeader } from './page-header';
 import { PageSurface } from './page-surface';
-import { NavigationMenu } from './workspace-navigation';
+import { NavigationMenu, WorkspaceContext } from './workspace-navigation';
 
 const sections = [
   {
@@ -26,7 +27,13 @@ const sections = [
   },
 ] as const;
 
+function useSettingsSections() {
+  const workspace = use(WorkspaceContext);
+  return sections.filter((item) => item.section === 'reviews' || workspace?.connections);
+}
+
 export function SettingsSidebar() {
+  const visibleSections = useSettingsSections();
   const t = useTranslations('common');
   const pathname = usePathname();
   const returnTo = settingsReturnPath(useSearchParams().get('returnTo'));
@@ -45,7 +52,7 @@ export function SettingsSidebar() {
           <h2 className="px-3 text-sm font-semibold">{t('settings')}</h2>
           <nav aria-label={t('settings')}>
             <NavigationMenu
-              items={sections.map((item) => ({
+              items={visibleSections.map((item) => ({
                 ...item,
                 href: settingsHref(item.section, returnTo),
                 active: pathname === `/settings/${item.section}`,
@@ -59,6 +66,7 @@ export function SettingsSidebar() {
 }
 
 export function SettingsIndex() {
+  const visibleSections = useSettingsSections();
   const t = useTranslations('common');
   const returnTo = settingsReturnPath(useSearchParams().get('returnTo'));
   return (
@@ -67,7 +75,7 @@ export function SettingsIndex() {
       <PageSurface className="max-w-3xl">
         <nav aria-label={t('settingsCategories')}>
           <ul className="divide-y divide-border">
-            {sections.map(({ section, label, description, icon: Icon }) => (
+            {visibleSections.map(({ section, label, description, icon: Icon }) => (
               <li key={section}>
                 <Link
                   href={settingsHref(section, returnTo)}

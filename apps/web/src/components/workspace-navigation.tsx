@@ -1,5 +1,6 @@
 'use client';
 
+import type { StatusResponse } from '@repo/contracts';
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -14,8 +15,11 @@ import {
   SettingsIcon,
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { createContext, use } from 'react';
 import { Link, usePathname } from '../i18n/navigation';
 import { useSettingsHref } from './connection-settings-link';
+
+export const WorkspaceContext = createContext<StatusResponse['workspace'] | null>(null);
 
 const destinations = [
   { href: '/decisions', label: 'decisions', icon: InboxIcon, section: 'primary' },
@@ -29,13 +33,25 @@ export function getWorkspaceDestination(pathname: string) {
 }
 
 export function WorkspaceNavigation({ section }: { section: 'primary' | 'utility' }) {
+  const workspace = use(WorkspaceContext);
   const active = getWorkspaceDestination(usePathname());
   const settingsHref = useSettingsHref();
 
   return (
     <NavigationMenu
       items={destinations
-        .filter((item) => item.section === section)
+        .filter((item) => {
+          if (item.section !== section) {
+            return false;
+          }
+          if (item.href === '/decisions') {
+            return workspace?.decisions;
+          }
+          if (item.href === '/development') {
+            return workspace?.development;
+          }
+          return true;
+        })
         .map((item) => ({
           ...item,
           href: item.href === '/settings' ? settingsHref : item.href,

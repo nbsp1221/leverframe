@@ -245,6 +245,14 @@
     "phase_cancelled": "Cancelled"
   },
   "reviews": {
+    "setupSubtitle": "Leverframe reviews GitHub pull requests with Codex in a disposable sandbox.",
+    "setup_missing": "Connect GitHub to start reviewing",
+    "setupHelp_missing": "Create a private GitHub App, then install it on the repositories you want to review.",
+    "registerGitHub": "Set up GitHub App",
+    "setup_incomplete": "Restore your GitHub App credentials",
+    "setupHelp_incomplete": "Some credential files are missing. Restore the complete set from your backup before accepting webhooks.",
+    "setup_registered": "Open your first pull request",
+    "setupHelp_registered": "Install the registered app on your repository, then open a non-draft pull request or mark a draft ready for review.",
     "title": "Reviews",
     "subtitle": "Start with reviews that still need quality feedback, then inspect the rest when needed.",
     "reviewHistory": "Review history",

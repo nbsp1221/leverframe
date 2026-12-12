@@ -1,4 +1,4 @@
-import type { DependencyStatus, ReviewMetricsResponse } from '@repo/contracts';
+import type { DependencyStatus, ReviewMetricsResponse, StatusResponse } from '@repo/contracts';
 import type { ReactNode } from 'react';
 import { Button } from '@repo/ui/components/button';
 import { AlertCircleIcon, CheckCircle2Icon } from 'lucide-react';
@@ -20,6 +20,7 @@ export type ReviewOverviewDependency = {
 
 type ReviewOverviewProps = {
   health: DependencyStatus | null;
+  registration?: StatusResponse['workspace']['github_registration'] | undefined;
   dependencies: ReviewOverviewDependency[];
   activeJobs: number | null;
   activeSummary?: string | undefined;
@@ -32,6 +33,7 @@ type ReviewOverviewProps = {
 };
 
 export async function ReviewOverview({
+  registration,
   health,
   dependencies,
   activeJobs,
@@ -45,6 +47,8 @@ export async function ReviewOverview({
 }: ReviewOverviewProps) {
   const t = await getTranslations('reviews');
   const healthStatus = health ?? 'unavailable';
+  const firstReview = registration && metrics?.terminal_sample_size === 0 && activeJobs === 0;
+  const showSetup = registration === 'missing' || registration === 'incomplete' || firstReview;
 
   return (
     <ReviewPageFrame className="flex flex-col gap-6 lg:gap-7">
@@ -52,28 +56,34 @@ export async function ReviewOverview({
 
       <PageHeader
         title={t('title')}
-        description={t('subtitle')}
+        description={showSetup ? t('setupSubtitle') : t('subtitle')}
         actions={<ReviewSettingsLink>{t('settings')}</ReviewSettingsLink>}
       />
 
       <PageSurface>
         <div className="grid sm:grid-cols-3 xl:grid-cols-[minmax(28rem,1.75fr)_repeat(3,minmax(10rem,0.62fr))]">
           <div className="flex min-h-36 flex-col justify-center border-b border-border/75 px-6 py-6 sm:col-span-3 sm:px-7 xl:col-span-1 xl:border-r xl:border-b-0 xl:px-8">
-            <p className="text-sm font-semibold text-muted-foreground">{t('mostImportant')}</p>
-            <p className="mt-2 max-w-3xl text-2xl font-bold tracking-[-0.04em] sm:text-3xl">
-              <AttentionMessage count={needsEvaluation} />
-            </p>
-            {needsEvaluation !== null && needsEvaluation > 0 ? (
-              <div className="mt-4">
-                <Button
-                  nativeButton={false}
-                  className="h-10 rounded-xl px-4 text-sm font-semibold text-primary-foreground hover:text-primary-foreground"
-                  render={<Link href={nextReviewHref ?? attentionHref} />}
-                >
-                  {nextReviewHref ? t('nextReview') : t('showReviewsToCheck')}
-                </Button>
-              </div>
-            ) : null}
+            {showSetup && registration ? (
+              <GitHubSetup registration={registration} />
+            ) : (
+              <>
+                <p className="text-sm font-semibold text-muted-foreground">{t('mostImportant')}</p>
+                <p className="mt-2 max-w-3xl text-2xl font-bold tracking-[-0.04em] sm:text-3xl">
+                  <AttentionMessage count={needsEvaluation} />
+                </p>
+                {needsEvaluation !== null && needsEvaluation > 0 ? (
+                  <div className="mt-4">
+                    <Button
+                      nativeButton={false}
+                      className="h-10 rounded-xl px-4 text-sm font-semibold text-primary-foreground hover:text-primary-foreground"
+                      render={<Link href={nextReviewHref ?? attentionHref} />}
+                    >
+                      {nextReviewHref ? t('nextReview') : t('showReviewsToCheck')}
+                    </Button>
+                  </div>
+                ) : null}
+              </>
+            )}
           </div>
           <PageMetric
             label={t('active')}
@@ -113,6 +123,31 @@ export async function ReviewOverview({
         </aside>
       </div>
     </ReviewPageFrame>
+  );
+}
+
+async function GitHubSetup({
+  registration,
+}: {
+  registration: StatusResponse['workspace']['github_registration'];
+}) {
+  const t = await getTranslations('reviews');
+  return (
+    <>
+      <h2 className="text-xl font-bold tracking-tight">{t(`setup_${registration}`)}</h2>
+      <p className="mt-1.5 max-w-xl text-sm leading-6 text-muted-foreground">
+        {t(`setupHelp_${registration}`)}
+      </p>
+      {registration === 'missing' && (
+        <Button
+          className="mt-4 self-start rounded-xl"
+          nativeButton={false}
+          render={<a href="/setup/github" />}
+        >
+          {t('registerGitHub')}
+        </Button>
+      )}
+    </>
   );
 }
 

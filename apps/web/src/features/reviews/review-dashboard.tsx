@@ -28,6 +28,7 @@ export async function ReviewDashboard({ data }: { data: ReviewDataSource }) {
 
   return (
     <ReviewOverview
+      registration={status?.workspace.github_registration}
       health={status?.overall ?? null}
       dependencies={dependencies}
       activeJobs={status?.active_jobs ?? null}

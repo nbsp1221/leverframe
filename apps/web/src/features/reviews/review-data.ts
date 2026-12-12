@@ -74,6 +74,27 @@ async function fetchReviews(
   }
 }
 
+function reviewerBase(): ReviewDataResult<URL> {
+  const configuredBase = process.env.REVIEWER_INTERNAL_URL;
+  if (!configuredBase) {
+    return { kind: 'missing-config' };
+  }
+  const base = URL.parse(`${configuredBase.replace(/\/+$/, '')}/`);
+  if (!base || !['http:', 'https:'].includes(base.protocol)) {
+    return { kind: 'config-error' };
+  }
+  return { kind: 'ok', data: base };
+}
+
+export async function getWorkspace() {
+  const reviewer = reviewerBase();
+  if (reviewer.kind !== 'ok') {
+    return null;
+  }
+  const status = await fetchStatus(reviewer.data);
+  return status.kind === 'ok' ? status.data.workspace : null;
+}
+
 async function fetchStatus(base: URL): Promise<ReviewDataResult<StatusResponse>> {
   try {
     const response = await fetch(new URL('api/v1/status', base), { cache: 'no-store' });
@@ -101,31 +122,11 @@ async function fetchMetrics(base: URL): Promise<ReviewDataResult<ReviewMetricsRe
 }
 
 export async function getReviewData(search: URLSearchParams): Promise<ReviewDataSource> {
-  const configuredBase = process.env.REVIEWER_INTERNAL_URL;
-  if (!configuredBase) {
-    const missingConfig: ReviewDataError = { kind: 'missing-config' };
-    return {
-      reviews: missingConfig,
-      status: missingConfig,
-      metrics: missingConfig,
-      needsEvaluation: missingConfig,
-    };
+  const reviewer = reviewerBase();
+  if (reviewer.kind !== 'ok') {
+    return { reviews: reviewer, status: reviewer, metrics: reviewer, needsEvaluation: reviewer };
   }
-  let base: URL;
-  try {
-    base = new URL(`${configuredBase.replace(/\/+$/, '')}/`);
-    if (!['http:', 'https:'].includes(base.protocol)) {
-      throw new Error('reviewer URL must use http or https');
-    }
-  } catch {
-    const configError: ReviewDataError = { kind: 'config-error' };
-    return {
-      reviews: configError,
-      status: configError,
-      metrics: configError,
-      needsEvaluation: configError,
-    };
-  }
+  const base = reviewer.data;
   const currentQuery = toReviewerQuery(search);
   const needsEvaluationQuery = new URLSearchParams({
     evaluation: 'needs_evaluation',

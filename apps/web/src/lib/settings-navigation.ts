@@ -1,16 +1,16 @@
 // Return paths are locale-neutral; the localized Link supplies the active locale.
 export function settingsReturnPath(value: string | null | undefined): string {
   if (!value || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) {
-    return '/decisions';
+    return '/reviews';
   }
   for (const character of value) {
     if (character.charCodeAt(0) <= 32) {
-      return '/decisions';
+      return '/reviews';
     }
   }
   const url = new URL(value, 'https://leverframe.invalid');
   if (!/^\/(decisions|reviews|development)(\/|$)/.test(url.pathname)) {
-    return '/decisions';
+    return '/reviews';
   }
   return `${url.pathname}${url.search}`;
 }

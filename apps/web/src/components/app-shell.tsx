@@ -1,5 +1,6 @@
 'use client';
 
+import type { StatusResponse } from '@repo/contracts';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -39,25 +40,34 @@ import { Link, usePathname, useRouter } from '../i18n/navigation';
 import { confirmDirtyNavigation } from '../lib/dirty-navigation';
 import { useSettingsHref } from './connection-settings-link';
 import { SettingsSidebar } from './settings-navigation';
-import { WorkspaceNavigation, getWorkspaceDestination } from './workspace-navigation';
+import {
+  WorkspaceContext,
+  WorkspaceNavigation,
+  getWorkspaceDestination,
+} from './workspace-navigation';
 
 const shellSize = {
   '--sidebar-width': '13.5rem',
   '--sidebar-width-icon': '3.5rem',
 } as CSSProperties;
 
-export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) {
+export function AppShell({
+  children,
+  workspace,
+}: Readonly<{ children: React.ReactNode; workspace: StatusResponse['workspace'] | null }>) {
   return (
-    <ReviewSettingsDraftProvider>
-      <TooltipProvider delay={250}>
-        <NuqsAdapter>
-          <SidebarProvider defaultOpen style={shellSize}>
-            <AppSidebar />
-            <SidebarMain>{children}</SidebarMain>
-          </SidebarProvider>
-        </NuqsAdapter>
-      </TooltipProvider>
-    </ReviewSettingsDraftProvider>
+    <WorkspaceContext value={workspace}>
+      <ReviewSettingsDraftProvider>
+        <TooltipProvider delay={250}>
+          <NuqsAdapter>
+            <SidebarProvider defaultOpen style={shellSize}>
+              <AppSidebar />
+              <SidebarMain>{children}</SidebarMain>
+            </SidebarProvider>
+          </NuqsAdapter>
+        </TooltipProvider>
+      </ReviewSettingsDraftProvider>
+    </WorkspaceContext>
   );
 }
 
