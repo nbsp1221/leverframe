@@ -82,8 +82,8 @@ it('keeps an active job on its starting pair and uses a saved pair for the next 
               : '',
     }),
   );
-  const original = { model: 'gpt-6-astra', reasoningEffort: 'high' as const };
-  const next = { model: 'gpt-6.1-sol', reasoningEffort: 'xhigh' as const };
+  const original = { model: 'gpt-6.2-astra', reasoningEffort: 'high' as const };
+  const next = { model: 'gpt-6.3-astra', reasoningEffort: 'xhigh' as const };
   database.reviewSettings.save(original);
   const worker = new ReviewWorker({
     allowedOwnerId: 1,

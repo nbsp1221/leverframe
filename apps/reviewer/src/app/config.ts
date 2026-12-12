@@ -61,7 +61,7 @@ const serverConfigSchema = z.object({
   host: z.string().min(1),
   jobsDirectory: z.string().min(1),
   githubAppName: z.string().min(1),
-  model: z.string().min(1),
+  model: z.string().trim().min(1).max(200),
   port: z.number().int().min(1).max(65_535),
   uiBaseUrl: uiBaseUrlSchema,
   webhookUrl: webhookUrlSchema,
@@ -70,6 +70,7 @@ const serverConfigSchema = z.object({
   resourcesDirectory: z.string().min(1),
   sandboxTemplate: sandboxTemplateSchema,
   development: z.object({
+    model: z.string().trim().min(1),
     commitSkillDirectory: z.string().min(1),
     createPrSkillDirectory: z.string().min(1),
     verificationCommand: z.string().trim().min(1).max(2000),
@@ -124,7 +125,7 @@ export function loadServerConfig(environment: NodeJS.ProcessEnv = process.env): 
     host: environment.APP_HOST ?? '127.0.0.1',
     jobsDirectory: join(dataDirectory, 'jobs'),
     githubAppName: environment.GITHUB_APP_NAME,
-    model: environment.REVIEW_MODEL ?? 'gpt-5.6-sol',
+    model: environment.REVIEW_MODEL,
     port,
     uiBaseUrl: environment.APP_UI_BASE_URL,
     webhookUrl: environment.GITHUB_WEBHOOK_URL,
@@ -135,6 +136,7 @@ export function loadServerConfig(environment: NodeJS.ProcessEnv = process.env): 
     resourcesDirectory,
     sandboxTemplate: environment.REVIEW_SANDBOX_TEMPLATE,
     development: {
+      model: environment.DEVELOPMENT_MODEL,
       commitSkillDirectory:
         environment.DEVELOPMENT_COMMIT_SKILL_DIRECTORY ?? '/agent-skills/commit',
       createPrSkillDirectory:

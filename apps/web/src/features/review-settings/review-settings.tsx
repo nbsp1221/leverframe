@@ -146,7 +146,7 @@ export function ReviewSettings() {
                   <FieldLabel htmlFor="review-model">{t('model')}</FieldLabel>
                   <Select
                     value={draft.model}
-                    disabled={saving}
+                    disabled={saving || data.models.length === 0}
                     items={[
                       ...data.models.map((model) => ({ value: model.id, label: model.name })),
                       ...(!selectedModel ? [{ value: draft.model, label: draft.model }] : []),
@@ -189,7 +189,13 @@ export function ReviewSettings() {
                     </SelectContent>
                   </Select>
                   <FieldDescription id="review-model-help">
-                    {t(selectedModel ? 'modelHelp' : 'unsupportedCurrent')}
+                    {t(
+                      data.models.length === 0
+                        ? 'catalogUnavailable'
+                        : selectedModel
+                          ? 'modelHelp'
+                          : 'unsupportedCurrent',
+                    )}
                   </FieldDescription>
                 </Field>
                 <Field data-invalid={draft.reasoningEffort === '' || undefined}>

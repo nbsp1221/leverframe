@@ -43,6 +43,7 @@ async function fixture(): Promise<string> {
       resourcesDirectory: join(directory, 'resources'),
       sandboxTemplate: `leverframe-review-sandbox:sha256-${'a'.repeat(64)}`,
       development: {
+        model: 'development-model',
         commitSkillDirectory: '/agent-skills/commit',
         createPrSkillDirectory: '/agent-skills/create-pr',
         verificationCommand: 'pnpm check',

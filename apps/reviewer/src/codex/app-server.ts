@@ -5,8 +5,8 @@ import { z } from 'zod';
 import { runProcess } from '../system/process.js';
 
 export const codexAppServerRuntime = {
-  cliVersion: '0.149.1',
-  protocolSchemaSha256: '6f76cce25156d405f1da54f205751e38f7b9eb42246ac0742b9958dd60275350',
+  cliVersion: '0.177.3',
+  protocolSchemaSha256: '941e74d0b491f15df92624acdd2f6583d2ed6008d3061b5d82c9c79aed0358f3',
 } as const;
 
 type JsonRpcId = number;

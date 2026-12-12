@@ -54,7 +54,7 @@ Runtime state, GitHub App credentials, and review artifacts live under the ignor
 
 `REVIEW_SANDBOX_TEMPLATE` is required and must be the content-addressed local tag printed by the template installer. Leverframe does not fall back to Docker Sandbox's mutable default template. The template provides pinned baseline tools while Codex remains responsible for selecting repository-specific runtimes from project evidence.
 
-The quality-first review defaults are `gpt-5.6-sol` with `high` reasoning. Model capacity or execution failures are reported as failed review jobs; Leverframe does not silently switch to another model.
+Set both `REVIEW_MODEL` and `DEVELOPMENT_MODEL` to models available to the sandbox account. The example uses `gpt-6.3-astra` for reviews with `high` reasoning and `gpt-6.2-astra` for development. Model capacity or execution failures are reported as failed review jobs. Leverframe does not silently switch models.
 
 Tests are separated by execution boundary:
 
@@ -117,6 +117,8 @@ This MVP intentionally has no application-level authentication. Keep the UI, API
 ## Code review model settings
 
 Open **Settings → Code review bot**, or use **Review settings** from the review list, to save the model and reasoning effort for automatic reviews across all repositories. The change applies when a review execution starts, including queued work; already running reviews keep their original settings. Connected computer conversations and agent development settings are unaffected.
+
+At startup the reviewer reads visible models and supported reasoning levels from `codex debug models` in the disposable preflight sandbox. Restart the reviewer to refresh the list. If discovery fails, existing settings remain effective and editing is disabled until a successful restart. When a model requires a newer CLI, install an updated sandbox template and recreate the reviewer with the new `REVIEW_SANDBOX_TEMPLATE`.
 
 The private `GET /api/v1/settings/reviews` endpoint returns the effective pair and supported runner model catalog; `PUT` validates and saves both fields together in SQLite. Saved values survive restarts and take precedence over `REVIEW_MODEL` and `REVIEW_REASONING_EFFORT`, which remain startup defaults when nothing has been saved. The catalog describes supported runner configurations, not verified account access or guaranteed review quality. These operator endpoints share the private network boundary of the observation API and must not be exposed publicly.
 

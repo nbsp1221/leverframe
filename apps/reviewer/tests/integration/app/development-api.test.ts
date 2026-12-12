@@ -57,6 +57,7 @@ async function fixture(input: { hooks?: ServerHooks } = {}) {
       resourcesDirectory: '/unused',
       sandboxTemplate,
       development: {
+        model: 'development-model',
         commitSkillDirectory: '/agent-skills/commit',
         createPrSkillDirectory: '/agent-skills/create-pr',
         verificationCommand: 'pnpm check',

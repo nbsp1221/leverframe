@@ -87,7 +87,7 @@ function createApi(
     console.error(error);
     return c.text('Internal Server Error', 500);
   });
-  const observations = createObservations();
+  const observations = hooks.observations ?? createObservations();
 
   const observed = (
     dependency: Dependency,
@@ -116,6 +116,7 @@ function createApi(
   registerReviewSettingsRoutes(
     app,
     database.reviewSettings,
+    hooks.reviewModels ?? [],
     {
       model: config.model,
       reasoningEffort: config.reasoningEffort,

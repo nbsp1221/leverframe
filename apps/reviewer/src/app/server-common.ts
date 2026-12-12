@@ -5,6 +5,7 @@ import type {
   dependencyStatusSchema,
   reviewStatusSchema,
 } from '@repo/contracts';
+import type { ReviewModel } from '@repo/contracts/review-settings';
 import type { Context } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { z } from 'zod';
@@ -35,6 +36,8 @@ export type Observation = {
 export type Observations = Record<Dependency, Observation>;
 
 export interface ServerHooks {
+  observations?: Observations;
+  reviewModels?: readonly ReviewModel[];
   decisions?: DecisionService;
   connectors?: ConnectorRuntime;
   decisionRegistration?: DecisionRegistration | undefined;

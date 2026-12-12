@@ -1,8 +1,8 @@
 import { type OpenAPIHono, createRoute } from '@hono/zod-openapi';
 import { errorResponseSchema } from '@repo/contracts';
 import {
+  type ReviewModel,
   type ReviewModelSettings,
-  reviewModels,
   reviewSettingsResponseSchema,
   reviewSettingsWriteSchema,
 } from '@repo/contracts/review-settings';
@@ -17,9 +17,19 @@ const response = {
 export function registerReviewSettingsRoutes(
   app: OpenAPIHono,
   repository: ReviewSettingsRepository,
+  reviewModels: readonly ReviewModel[],
   defaults: ReviewModelSettings,
   uiBaseUrl: string,
 ) {
+  const supportedSettings = reviewSettingsWriteSchema.refine(
+    (settings) =>
+      reviewModels.some(
+        (model) =>
+          model.id === settings.model && model.reasoningEfforts.includes(settings.reasoningEffort),
+      ),
+    { message: 'Unsupported review model or reasoning effort.' },
+  );
+
   const current = () =>
     reviewSettingsResponseSchema.parse({ current: repository.get(defaults), models: reviewModels });
 
@@ -46,7 +56,7 @@ export function registerReviewSettingsRoutes(
       request: {
         body: {
           required: true,
-          content: { 'application/json': { schema: reviewSettingsWriteSchema } },
+          content: { 'application/json': { schema: supportedSettings } },
         },
       },
       responses: {

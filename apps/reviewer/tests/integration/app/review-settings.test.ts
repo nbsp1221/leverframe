@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { reviewSettingsResponseSchema } from '@repo/contracts/review-settings';
+import { type ReviewModel, reviewSettingsResponseSchema } from '@repo/contracts/review-settings';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadServerConfig } from '../../../src/app/config.js';
 import { createLeverframeServer } from '../../../src/app/server.js';
@@ -27,13 +27,19 @@ async function start(root: string, model = 'gpt-6-astra', uiBaseUrl = 'http://lo
     GITHUB_WEBHOOK_URL: 'http://localhost/webhooks/github',
     REVIEW_SANDBOX_TEMPLATE: `leverframe-review-sandbox:sha256-${'a'.repeat(64)}`,
     REVIEW_MODEL: model,
+    DEVELOPMENT_MODEL: 'development-model',
     REVIEW_REASONING_EFFORT: 'high',
   });
   const database = new JobDatabase(config.databasePath);
+  const reviewModels: ReviewModel[] = [
+    { id: 'gpt-6-astra', name: 'GPT-6 Astra', reasoningEfforts: ['high'] },
+    { id: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', reasoningEfforts: ['low', 'high', 'xhigh'] },
+  ];
   const server = createLeverframeServer(
     config,
     database,
     new CredentialStore(config.credentialsDirectory),
+    { reviewModels },
   );
   await new Promise<void>((resolve) => {
     server.listen(0, '127.0.0.1', resolve);
@@ -61,7 +67,7 @@ async function start(root: string, model = 'gpt-6-astra', uiBaseUrl = 'http://lo
     }
   });
   const endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1/settings/reviews`;
-  return { database, endpoint, close };
+  return { database, endpoint, close, reviewModels };
 }
 
 function temporaryRoot() {
@@ -71,6 +77,26 @@ function temporaryRoot() {
 }
 
 describe('Review model settings API', () => {
+  it('uses the sandbox catalog for both reads and writes without replacing a saved model', async () => {
+    const { endpoint, reviewModels } = await start(temporaryRoot());
+    const selected = { model: 'future-model', reasoningEffort: 'high' };
+
+    const save = () =>
+      fetch(endpoint, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(selected),
+      });
+
+    reviewModels.length = 0;
+    expect((await save()).status).toBe(422);
+    reviewModels.push({ id: selected.model, name: 'Future', reasoningEfforts: ['high'] });
+    expect((await save()).status).toBe(200);
+    reviewModels.length = 0;
+    expect(await (await fetch(endpoint)).json()).toEqual({ current: selected, models: [] });
+    expect((await save()).status).toBe(422);
+  });
+
   it('accepts the configured public UI origin over an HTTP proxy upstream', async () => {
     const { endpoint } = await start(temporaryRoot(), 'gpt-6-astra', 'https://app.example.com');
     const response = await fetch(endpoint, {

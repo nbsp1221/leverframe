@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { discoverReviewModels, parseReviewModels } from '../../../src/sandbox/review-models.js';
 import {
   inspectSandboxRuntime,
   preflightSandboxRuntime,
@@ -28,6 +29,33 @@ describe('sandbox runtime preflight', () => {
     vi.useRealTimers();
     vi.resetAllMocks();
     rmSync(testDirectory, { force: true, recursive: true });
+  });
+
+  it('uses only listed models and supported efforts, ignoring extra catalog metadata', () => {
+    const model = {
+      slug: 'future-model',
+      display_name: 'Future',
+      visibility: 'list',
+      supported_reasoning_levels: [{ effort: 'high' }, { effort: 'high' }, { effort: 'unknown' }],
+      instructions: 'discard',
+    };
+    expect(
+      parseReviewModels({
+        models: [
+          model,
+          model,
+          null,
+          { ...model, slug: 'hidden', visibility: 'hide' },
+          { ...model, slug: 'unsupported', supported_reasoning_levels: [{ effort: 'unknown' }] },
+          { ...model, slug: '--invalid' },
+        ],
+      }),
+    ).toEqual([{ id: 'future-model', name: 'Future', reasoningEfforts: ['high'] }]);
+  });
+
+  it('keeps review execution available if model discovery fails', async () => {
+    vi.mocked(runProcess).mockRejectedValueOnce(new Error('catalog unavailable'));
+    await expect(discoverReviewModels('canary')).resolves.toEqual([]);
   });
 
   it('accepts slow CLI startup while keeping interactive health probes bounded', async () => {
@@ -101,6 +129,22 @@ describe('sandbox runtime preflight', () => {
         expect(existsSync(workspace)).toBe(true);
         expect(dirname(workspace)).toBe(hostVisibleWorkspaceRoot);
       }
+      if (arguments_[0] === 'exec' && arguments_.at(-1) === 'models') {
+        expect(arguments_).toEqual(['exec', sandboxName, 'codex', 'debug', 'models']);
+        return Promise.resolve({
+          stderr: '',
+          stdout: JSON.stringify({
+            models: [
+              {
+                slug: 'new-model',
+                display_name: 'New',
+                visibility: 'list',
+                supported_reasoning_levels: [{ effort: 'high' }],
+              },
+            ],
+          }),
+        });
+      }
       if (arguments_[0] === 'exec') {
         return Promise.resolve({
           stderr: '',
@@ -110,9 +154,11 @@ describe('sandbox runtime preflight', () => {
       return Promise.resolve({ stderr: '', stdout: '' });
     });
 
-    await expect(preflightSandboxRuntime(template, hostVisibleWorkspaceRoot)).resolves.toContain(
-      'shared_skills=disabled',
-    );
+    const preflight = await preflightSandboxRuntime(template, hostVisibleWorkspaceRoot);
+    expect(preflight.evidence).toContain('shared_skills=disabled');
+    expect(preflight.models).toEqual([
+      { id: 'new-model', name: 'New', reasoningEfforts: ['high'] },
+    ]);
 
     expect(existsSync(hostVisibleWorkspaceRoot)).toBe(true);
     expect(statSync(hostVisibleWorkspaceRoot).mode & 0o777).toBe(0o700);

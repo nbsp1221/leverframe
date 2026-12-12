@@ -820,6 +820,7 @@
     "model": "Model",
     "reasoning": "Reasoning effort",
     "modelHelp": "Model access and usage depend on the review bot’s Codex account.",
+    "catalogUnavailable": "The sandbox model list is unavailable. Current settings are preserved. Reload after the reviewer starts.",
     "unsupportedCurrent": "Your current configuration is preserved. To change it, choose a supported model from the list.",
     "reasoningHelp": "Higher effort can increase processing time and usage.",
     "chooseEffort": "Choose a reasoning effort for this model.",

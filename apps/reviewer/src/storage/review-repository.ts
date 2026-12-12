@@ -238,7 +238,7 @@ export class ReviewRepository {
         : 'j.created_at DESC, j.id DESC';
     const rows = this.database
       .prepare(`
-      SELECT j.*, a.availability, a.result_json,
+      SELECT j.*, a.availability, a.result_json, a.content_hash,
         (SELECT COUNT(*) FROM json_each(CASE WHEN a.availability='AVAILABLE' AND json_valid(a.result_json) AND sha256(a.result_json)=a.content_hash AND sha256(a.result_json)=j.artifact_hash THEN json_extract(a.result_json,'$.findings') ELSE '[]' END)) AS findings_count,
         (SELECT COUNT(*) FROM evaluation_revisions e WHERE e.job_id=j.id AND e.target_type='finding' AND e.action='set' AND e.id=(SELECT MAX(id) FROM evaluation_revisions WHERE job_id=j.id AND target_type='finding' AND finding_fingerprint=e.finding_fingerprint)) AS evaluated_findings,
         (SELECT MAX(id) FROM evaluation_revisions e WHERE e.job_id=j.id AND e.target_type='review') AS review_evaluation_id,

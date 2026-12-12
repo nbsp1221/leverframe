@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ServerConfig } from '../../../src/app/config.js';
+import { createObservations } from '../../../src/app/server-common.js';
 import { createLeverframeServer } from '../../../src/app/server.js';
 import { CredentialStore } from '../../../src/github/credentials.js';
 import { createWebhookSignature } from '../../../src/github/webhook.js';
@@ -25,6 +26,7 @@ const config: ServerConfig = {
   resourcesDirectory: '/unused/resources',
   sandboxTemplate: `leverframe-review-sandbox:sha256-${'a'.repeat(64)}`,
   development: {
+    model: 'development-model',
     commitSkillDirectory: '/agent-skills/commit',
     createPrSkillDirectory: '/agent-skills/create-pr',
     verificationCommand: 'pnpm check',
@@ -105,7 +107,9 @@ function commandBody(): Buffer {
 
 describe('Leverframe server', () => {
   it('exposes only signed webhook delivery on the public listener without a reverse proxy', async () => {
-    const { url, database } = await startServer({}, 'webhook');
+    const observations = createObservations();
+    const { url: privateUrl } = await startServer({ observations });
+    const { url, database } = await startServer({ observations }, 'webhook');
     for (const path of [
       '/api/v1/settings/reviews',
       '/api/v1/status',
@@ -123,6 +127,11 @@ describe('Leverframe server', () => {
         path === '/webhooks/github' ? 401 : 404,
       );
     }
+
+    const status = async (): Promise<unknown> =>
+      (await fetch(`${privateUrl}/api/v1/status`)).json();
+
+    await expect(status()).resolves.toMatchObject({ github: { status: 'unknown' } });
     const body = webhookBody();
     const response = await fetch(`${url}/webhooks/github`, {
       method: 'POST',
@@ -136,6 +145,7 @@ describe('Leverframe server', () => {
     });
     expect(response.status).toBe(202);
     expect(database.countJobs()).toBe(1);
+    await expect(status()).resolves.toMatchObject({ github: { status: 'healthy' } });
   });
 
   it('reports health', async () => {

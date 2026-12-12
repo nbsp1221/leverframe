@@ -86,6 +86,7 @@ const server = createLeverframeServer(
     resourcesDirectory: fileURLToPath(new URL('../../resources', import.meta.url)),
     sandboxTemplate: `leverframe-review-sandbox:sha256-${'a'.repeat(64)}`,
     development: {
+      model: 'development-model',
       commitSkillDirectory: '/agent-skills/commit',
       createPrSkillDirectory: '/agent-skills/create-pr',
       verificationCommand: 'pnpm check',
@@ -94,6 +95,10 @@ const server = createLeverframeServer(
   database,
   credentials,
   {
+    reviewModels: [
+      { id: 'gpt-6-astra', name: 'GPT-6 Astra', reasoningEfforts: ['high'] },
+      { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', reasoningEfforts: ['low', 'high', 'xhigh'] },
+    ],
     decisions: decisionPreview.service,
     connectors,
     decisionRegistration: {

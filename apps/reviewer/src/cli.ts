@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import type { ReviewModel } from '@repo/contracts/review-settings';
 import { type CAC, cac } from 'cac';
 import { loadServerConfig } from './app/config.js';
 import { createDecisionRuntime } from './app/decision-runtime.js';
+import { createObservations } from './app/server-common.js';
 import { type ServerHooks, createLeverframeServer } from './app/server.js';
 import { DevelopmentController } from './development/controller.js';
 import { ExecutionTraceStore } from './execution/trace.js';
@@ -94,7 +96,7 @@ function serve(): void {
     allowedOwnerId: config.allowedOwnerId,
     database: database.development,
     github,
-    model: config.model,
+    model: config.development.model,
     resources: database.developmentResources,
     sandbox: new DevelopmentSandboxManager({
       dataDirectory: dataRoot,
@@ -150,6 +152,7 @@ function serve(): void {
   const threadWorker = new ThreadSideEffectWorker({ credentials, database });
   const commandHandler = new ManualCommandHandler({ credentials, database, worker });
   const webhookHooks: ServerHooks = {
+    observations: createObservations(),
     onJobQueued: (job) => worker.cancelSuperseded(job),
     onManualCommand: (command) => commandHandler.handle(command),
     onPullRequestCancelled: (cancellation) => {
@@ -159,12 +162,14 @@ function serve(): void {
         .catch((error: unknown) => console.error('development PR lifecycle update failed', error));
     },
   };
+  const reviewModels: ReviewModel[] = [];
   const server = createLeverframeServer(
     config,
     database,
     credentials,
     {
       ...webhookHooks,
+      reviewModels,
       ...(decisions
         ? {
             decisions: decisions.service,
@@ -340,6 +345,7 @@ function serve(): void {
         database,
         worker,
         threadWorker,
+        reviewModels,
         startupAbort.signal,
       );
     })().catch((error: unknown) => {
@@ -354,6 +360,7 @@ async function startWorkersAfterRecovery(
   database: JobDatabase,
   worker: ReviewWorker,
   threadWorker: ThreadSideEffectWorker,
+  reviewModels: ReviewModel[],
   signal: AbortSignal,
 ): Promise<void> {
   if (signal.aborted) {
@@ -372,8 +379,15 @@ async function startWorkersAfterRecovery(
   }
   threadWorker.start();
   await startReviewWorkerWhenReady({
-    preflight: (attemptSignal) =>
-      preflightSandboxRuntime(sandboxTemplate, jobsDirectory, attemptSignal),
+    preflight: async (attemptSignal) => {
+      const { evidence, models } = await preflightSandboxRuntime(
+        sandboxTemplate,
+        jobsDirectory,
+        attemptSignal,
+      );
+      reviewModels.push(...models);
+      return evidence;
+    },
     startWorker: () => worker.start(),
     signal,
   });

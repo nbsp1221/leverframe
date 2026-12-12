@@ -6,17 +6,19 @@ import { loadServerConfig } from '../../../src/app/config.js';
 
 const sandboxTemplate = `leverframe-review-sandbox:sha256-${'a'.repeat(64)}`;
 
+const models = { REVIEW_MODEL: 'review-model', DEVELOPMENT_MODEL: 'development-model' };
+
 describe('server configuration', () => {
   it('derives cohesive state paths from one data directory', () => {
     expect(
       loadServerConfig({
+        ...models,
         APP_DATA_DIRECTORY: '/workspace/.leverframe',
         APP_PORT: '6571',
         APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
         GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
         GITHUB_ALLOWED_OWNER_ID: '42',
         GITHUB_APP_NAME: 'example-leverframe-app',
-        REVIEW_MODEL: 'review-model',
         REVIEW_REASONING_EFFORT: 'medium',
         REVIEW_SANDBOX_TEMPLATE: sandboxTemplate,
       }),
@@ -27,6 +29,7 @@ describe('server configuration', () => {
       jobsDirectory: '/workspace/.leverframe/jobs',
       githubAppName: 'example-leverframe-app',
       model: 'review-model',
+      development: { model: 'development-model' },
       port: 6571,
       uiBaseUrl: 'https://leverframe.retn0.dev',
       webhookUrl: 'https://github.example.com/webhooks/github',
@@ -39,6 +42,7 @@ describe('server configuration', () => {
   it('uses the application-root resources in source mode', () => {
     expect(
       loadServerConfig({
+        ...models,
         APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
         GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
         GITHUB_ALLOWED_OWNER_ID: '42',
@@ -57,6 +61,7 @@ describe('server configuration', () => {
     try {
       expect(
         loadServerConfig({
+          ...models,
           APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
           GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
           APP_RESOURCES_DIRECTORY: resourcesDirectory,
@@ -77,6 +82,7 @@ describe('server configuration', () => {
 
       expect(() =>
         loadServerConfig({
+          ...models,
           APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
           GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
           APP_RESOURCES_DIRECTORY: resourcesDirectory,
@@ -89,9 +95,24 @@ describe('server configuration', () => {
     }
   });
 
-  it('uses the quality-first review defaults', () => {
+  it.each(['REVIEW_MODEL', 'DEVELOPMENT_MODEL'])('requires an explicit %s', (key) => {
+    expect(() =>
+      loadServerConfig({
+        ...models,
+        APP_UI_BASE_URL: 'https://leverframe.example.com',
+        GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
+        GITHUB_ALLOWED_OWNER_ID: '42',
+        GITHUB_APP_NAME: 'example-leverframe-app',
+        REVIEW_SANDBOX_TEMPLATE: sandboxTemplate,
+        [key]: undefined,
+      }),
+    ).toThrow(/model/);
+  });
+
+  it('defaults to high reasoning', () => {
     expect(
       loadServerConfig({
+        ...models,
         APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
         GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
         GITHUB_ALLOWED_OWNER_ID: '42',
@@ -99,7 +120,7 @@ describe('server configuration', () => {
         REVIEW_SANDBOX_TEMPLATE: sandboxTemplate,
       }),
     ).toMatchObject({
-      model: 'gpt-5.6-sol',
+      model: models.REVIEW_MODEL,
       reasoningEffort: 'high',
     });
   });
@@ -107,6 +128,7 @@ describe('server configuration', () => {
   it('enables development for the GitHub App repository catalog with conservative defaults', () => {
     expect(
       loadServerConfig({
+        ...models,
         APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
         GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
         GITHUB_ALLOWED_OWNER_ID: '42',
@@ -114,6 +136,7 @@ describe('server configuration', () => {
         REVIEW_SANDBOX_TEMPLATE: sandboxTemplate,
       }).development,
     ).toEqual({
+      model: models.DEVELOPMENT_MODEL,
       commitSkillDirectory: '/agent-skills/commit',
       createPrSkillDirectory: '/agent-skills/create-pr',
       verificationCommand: 'pnpm check',
@@ -122,6 +145,7 @@ describe('server configuration', () => {
 
   it('rejects malformed development configuration without a compatibility fallback', () => {
     const environment = {
+      ...models,
       APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
       GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
       GITHUB_ALLOWED_OWNER_ID: '42',
@@ -135,6 +159,7 @@ describe('server configuration', () => {
   it('rejects unsupported reasoning effort instead of silently falling back', () => {
     expect(() =>
       loadServerConfig({
+        ...models,
         APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
         GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
         GITHUB_ALLOWED_OWNER_ID: '42',
@@ -146,6 +171,7 @@ describe('server configuration', () => {
 
   it('requires a content-addressed local sandbox template', () => {
     const environment = {
+      ...models,
       APP_UI_BASE_URL: 'https://leverframe.example.com',
       GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
       GITHUB_ALLOWED_OWNER_ID: '42',
@@ -179,6 +205,7 @@ describe('server configuration', () => {
   it('requires separate UI and webhook base URLs', () => {
     expect(() =>
       loadServerConfig({
+        ...models,
         APP_PUBLIC_URL: 'https://legacy.example.com',
         GITHUB_ALLOWED_OWNER_ID: '42',
         GITHUB_APP_NAME: 'example-leverframe-app',
@@ -196,6 +223,7 @@ describe('server configuration', () => {
     ]) {
       expect(() =>
         loadServerConfig({
+          ...models,
           APP_UI_BASE_URL: value,
           GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
           GITHUB_ALLOWED_OWNER_ID: '42',
@@ -216,6 +244,7 @@ describe('server configuration', () => {
     ]) {
       expect(() =>
         loadServerConfig({
+          ...models,
           APP_UI_BASE_URL: 'https://leverframe.example.com',
           GITHUB_WEBHOOK_URL: value,
           GITHUB_ALLOWED_OWNER_ID: '42',
