@@ -331,6 +331,15 @@ export class ReviewWorker {
         signal: controller.signal,
         title: pullRequest.title,
         body: pullRequest.body,
+        onUsage: (snapshot) => {
+          try {
+            this.options.database.analytics.saveAttempt(job.id, snapshot);
+          } catch {
+            console.warn(
+              `Could not save Codex usage for job ${job.id}, attempt ${snapshot.attempt}.`,
+            );
+          }
+        },
         onPromptPrepared: (snapshot) => {
           this.options.database.recordReviewMetadata({
             baseSha: pullRequest.baseSha,

@@ -6,6 +6,7 @@ import {
   type FindingEvaluationWriteRequest,
   type ReviewEvaluationWriteRequest,
   type StatusResponse,
+  analyticsQuerySchema,
   contextResponseSchema,
   deleteEvaluationRequestSchema,
   errorResponseSchema,
@@ -13,6 +14,7 @@ import {
   evaluationsResponseSchema,
   findingEvaluationWriteRequestSchema,
   findingParamsSchema,
+  reviewAnalyticsSchema,
   reviewDetailSchema,
   reviewEvaluationWriteRequestSchema,
   reviewIdParamsSchema,
@@ -104,6 +106,21 @@ const reviewMetricsRoute = createRoute({
     'Returns bounded operational metrics over the 50 most recent terminal review runs. Failure rate includes FAILED and TIMED_OUT runs and excludes CANCELLED and SUPERSEDED runs. Duration statistics use successful DONE runs with complete review timing.',
   responses: {
     200: jsonResponse(reviewMetricsResponseSchema, 'Recent review execution metrics.'),
+  },
+});
+
+const analyticsRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/reviews/analytics',
+  operationId: 'getReviewAnalytics',
+  tags: ['Reviews'],
+  summary: 'Get review runs, Codex attempts and finding observations',
+  description:
+    'Select runs by start time in a half-open UTC interval of up to 31 days. Earlier unresolved findings for selected PRs are included. Count discoveries by first job ID. Follow-up evidence can be newer than the window.',
+  request: { query: analyticsQuerySchema },
+  responses: {
+    200: jsonResponse(reviewAnalyticsSchema, 'All runs in the window and related findings.'),
+    422: invalidRequestResponse,
   },
 });
 
@@ -387,6 +404,17 @@ export function registerReviewRoutes(
       median_duration_ms: metrics.medianDurationMs ?? null,
       failure_rate: metrics.failureRate ?? null,
     });
+    recordRead();
+    return c.json(response, 200);
+  });
+
+  app.openapi(analyticsRoute, (c) => {
+    const window = c.req.valid('query');
+    const span = Date.parse(window.until) - Date.parse(window.from);
+    if (span <= 0 || span > 31 * 86400000) {
+      return apiError(c, 422, 'invalid analytics interval', 'INVALID_QUERY');
+    }
+    const response = reviewAnalyticsSchema.parse(database.analytics.read(window, mapStatus));
     recordRead();
     return c.json(response, 200);
   });

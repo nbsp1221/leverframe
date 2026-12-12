@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./decisions": "./src/decisions.ts",
     "./connectors": "./src/connectors.ts",
+    "./review-analytics": "./src/review-analytics.ts",
     "./review-settings": "./src/review-settings.ts"
   },
   "scripts": {

@@ -278,6 +278,7 @@ export function detailResponse(c: Context, database: JobDatabase, id: number) {
     action: job.action,
     status: mapStatus(job.state),
     attempt: job.attempt ?? null,
+    attempts: database.analytics.attempts(id),
     model: job.model ?? null,
     reasoning: job.reasoning ?? null,
     prompt_version: job.promptVersion ?? null,

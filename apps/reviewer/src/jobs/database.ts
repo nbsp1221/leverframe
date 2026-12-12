@@ -21,6 +21,7 @@ import {
   type PendingThreadResolution,
 } from '../storage/github-thread-repository.js';
 import { runMigrations, schemaVersion } from '../storage/migrations/index.js';
+import { ReviewAnalyticsRepository } from '../storage/review-analytics.js';
 import {
   type PreviousReview,
   type ReviewArtifact,
@@ -174,6 +175,7 @@ export class JobDatabase {
   readonly development: DevelopmentRepository;
   readonly developmentProjections: DevelopmentProjectionRepository;
   readonly developmentResources: DevelopmentResourceRepository;
+  readonly analytics: ReviewAnalyticsRepository;
   readonly reviewSettings: ReviewSettingsRepository;
 
   constructor(path: string, options: { dataRoot?: string } = {}) {
@@ -184,6 +186,7 @@ export class JobDatabase {
     runMigrations(this.#database);
     this.reviewSettings = new ReviewSettingsRepository(this.#database);
     this.#reviewRepository = new ReviewRepository(this.#database, dataRoot);
+    this.analytics = new ReviewAnalyticsRepository(this.#database, this.#reviewRepository);
     this.#githubThreadRepository = new GitHubThreadRepository(this.#database);
     this.#evaluationRepository = new EvaluationRepository(this.#database, (jobId) =>
       this.getReviewArtifact(jobId),

@@ -1,11 +1,13 @@
 import { reviewResultSchema } from '../review/result.js';
 import type { ExecutionTraceStore, TraceEventInput } from './trace.js';
+import { AttemptMeter, type UsageSnapshot } from './usage.js';
 
 const HEARTBEAT_MILLISECONDS = 15_000;
 const MAX_RAW_EVENT_BYTES = 1024 * 1024;
 
 export class CodexExecutionRecorder {
   readonly #commandStarts = new Map<string, { command: string; startedAt: number }>();
+  readonly #meter?: AttemptMeter;
   #buffer = '';
   #lastFailure: string | undefined;
   #droppingOversizedLine = false;
@@ -18,7 +20,11 @@ export class CodexExecutionRecorder {
     readonly traceStore: ExecutionTraceStore,
     readonly jobId: number,
     readonly attempt: number,
+    saveUsage?: (snapshot: UsageSnapshot) => void,
   ) {
+    if (saveUsage) {
+      this.#meter = new AttemptMeter(saveUsage);
+    }
     this.#append({ type: 'attempt_started' });
   }
 
@@ -30,6 +36,7 @@ export class CodexExecutionRecorder {
     if (this.#heartbeat !== undefined) {
       return;
     }
+    this.#meter?.start();
     this.pulse();
     this.#heartbeat = setInterval(() => this.pulse(), HEARTBEAT_MILLISECONDS);
     this.#heartbeat.unref();
@@ -110,15 +117,18 @@ export class CodexExecutionRecorder {
       return;
     }
     if (type === 'turn.started') {
+      this.#meter?.start();
       this.#append({ type: 'turn_started' });
       return;
     }
     if (type === 'turn.completed') {
+      this.#meter?.finish(event.usage);
       this.#completeOrphanCommands('unknown');
       this.#append({ type: 'turn_completed' });
       return;
     }
     if (type === 'turn.failed' || type === 'error') {
+      this.#meter?.finish(null);
       this.#completeOrphanCommands('failed');
       this.#lastFailure = errorMessage(event.error) ?? errorMessage(event.message);
       this.#append({

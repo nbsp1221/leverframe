@@ -1,5 +1,6 @@
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { AttemptUsage } from '@repo/contracts';
 import type { ReviewModelSettings } from '@repo/contracts/review-settings';
 import type { ExecutionTraceStore } from '../execution/trace.js';
 import { CodexExecutionRecorder } from '../execution/codex-events.js';
@@ -57,6 +58,7 @@ export class SandboxReviewer {
     signal: AbortSignal;
     title: string;
     body?: string;
+    onUsage?: (snapshot: AttemptUsage) => void;
     onPromptPrepared?: (snapshot: {
       model: string;
       reasoning: string;
@@ -86,6 +88,7 @@ export class SandboxReviewer {
       this.options.traceStore,
       input.jobId,
       input.attempt,
+      (snapshot) => input.onUsage?.({ ...snapshot, model, attempt: input.attempt }),
     );
 
     try {

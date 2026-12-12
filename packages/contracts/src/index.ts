@@ -1,4 +1,10 @@
+import {
+  analyticsQuerySchema,
+  attemptUsageSchema,
+  observedFindingSchema,
+} from '@repo/contracts/review-analytics';
 import { z } from 'zod';
+export * from '@repo/contracts/review-analytics';
 
 /** Public, versioned wire contracts. Persistence rows and Hono types must not leak here. */
 export const reviewStatusSchema = z.enum([
@@ -276,7 +282,34 @@ export const evaluationWriteResponseSchema = z.object({
   current: reviewEvaluationSchema.nullable(),
 });
 
+export const reviewAnalyticsSchema = z.object({
+  window: analyticsQuerySchema,
+  has_history: z.boolean(),
+  runs: z.array(
+    z.object({
+      id: z.number().int(),
+      repository: z.string(),
+      pull_request_number: z.number().int(),
+      pull_request_title: nullableString,
+      head_sha: z.string(),
+      started_at: isoDate,
+      status: z.union([reviewStatusSchema, z.literal('timed_out')]),
+      model: nullableString,
+      duration_ms: z.number().nonnegative().nullable(),
+      error: nullableString,
+      published_review_id: z.number().nullable(),
+      complete: z.boolean().nullable(),
+      attempts: z.array(attemptUsageSchema),
+    }),
+  ),
+  findings: z.array(observedFindingSchema),
+});
+
+export type ReviewAnalytics = z.infer<typeof reviewAnalyticsSchema>;
+export type AnalyticsRun = ReviewAnalytics['runs'][number];
+
 export const reviewDetailSchema = z.object({
+  attempts: z.array(attemptUsageSchema).optional(),
   id: z.number().int().nonnegative(),
   repository: z.string(),
   pull_request_number: z.number().int().positive(),

@@ -617,6 +617,22 @@ export const migrations: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 10,
+    name: 'codex-attempt-usage',
+    apply: (database) => {
+      database.exec(`
+        CREATE TABLE review_attempt_usage (
+          job_id INTEGER NOT NULL REFERENCES review_jobs(id) ON DELETE CASCADE,
+          attempt INTEGER NOT NULL,
+          model TEXT NOT NULL,
+          complete INTEGER NOT NULL,
+          usage_json TEXT,
+          PRIMARY KEY (job_id, attempt)
+        );
+      `);
+    },
+  },
 ];
 
 export function runMigrations(database: DatabaseSync): number {

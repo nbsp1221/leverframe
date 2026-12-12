@@ -7,6 +7,7 @@ import {
   contextResponseSchema,
   evaluationWriteResponseSchema,
   evaluationsResponseSchema,
+  reviewAnalyticsSchema,
   reviewDetailSchema,
   reviewExecutionSnapshotSchema,
   reviewListResponseSchema,
@@ -15,6 +16,7 @@ import {
 } from '@repo/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createLeverframeServer } from '../../../src/app/server.js';
+import { CodexExecutionRecorder } from '../../../src/execution/codex-events.js';
 import { ExecutionTraceStore } from '../../../src/execution/trace.js';
 import { CredentialStore } from '../../../src/github/credentials.js';
 import { JobDatabase } from '../../../src/jobs/database.js';
@@ -139,6 +141,128 @@ async function fixture() {
 }
 
 describe('versioned reviewer API contracts', () => {
+  it('keeps cumulative attempt usage across retries and incomplete turns independently of trace limits', async () => {
+    const { database, job, traceStore, url } = await fixture();
+
+    const recorderFor = (attempt: number) =>
+      new CodexExecutionRecorder(traceStore, job.id, attempt, (snapshot) =>
+        database.analytics.saveAttempt(job.id, { ...snapshot, model: 'example', attempt }),
+      );
+
+    const event =
+      '{"type":"turn.completed","usage":{"input_tokens":90791,"cached_input_tokens":78720,"cache_write_input_tokens":0,"output_tokens":1389,"reasoning_output_tokens":9}}';
+    const first = recorderFor(1);
+    first.start();
+    first.write(event + '\n{"type":"turn.failed"}\n');
+    first.stop();
+    const retry = recorderFor(3);
+    retry.start();
+    for (let i = 0; i < 520; i++) {
+      retry.pulse();
+    }
+    retry.write(event + '\n' + event);
+    retry.stop();
+    retry.stop();
+    const bad = recorderFor(4);
+    bad.write('{"type":"turn.completed","usage":{"input_tokens":-1}}');
+    bad.stop();
+    const detail = reviewDetailSchema.parse(await (await fetch(url + '/api/v1/reviews/1')).json());
+    expect(detail.attempts).toMatchObject([
+      {
+        attempt: 1,
+        complete: false,
+        usage: {
+          input_tokens: 90791,
+          output_tokens: 1389,
+          cached_input_tokens: 78720,
+          reasoning_output_tokens: 9,
+        },
+      },
+      { attempt: 3, complete: true, usage: { input_tokens: 181582, output_tokens: 2778 } },
+      { attempt: 4, complete: false, usage: null },
+    ]);
+    const from = detail.created_at;
+    const until = new Date(Date.parse(from) + 1000).toISOString();
+
+    const analytics = async (start: string, end: string) =>
+      reviewAnalyticsSchema.parse(
+        await (
+          await fetch(
+            url +
+              '/api/v1/reviews/analytics?' +
+              new URLSearchParams({ from: start, until: end }).toString(),
+          )
+        ).json(),
+      );
+
+    const window = await analytics(from, until);
+    expect(window.runs[0]?.attempts).toEqual(detail.attempts);
+    expect(window.findings).toEqual([]);
+    expect((await analytics(new Date(Date.parse(from) - 1000).toISOString(), from)).runs).toEqual(
+      [],
+    );
+    expect(
+      (
+        await fetch(
+          url +
+            '/api/v1/reviews/analytics?' +
+            new URLSearchParams({ from: until, until: from }).toString(),
+        )
+      ).status,
+    ).toBe(422);
+  });
+
+  it('counts each published discovery once and only advances evidence on successful follow-ups', async () => {
+    const { database } = await fixture();
+    const fingerprint = findingFingerprint(result.findings[0]!);
+
+    const read = () =>
+      database.analytics.read(
+        { from: '2000-01-01T00:00:00Z', until: '2100-01-01T00:00:00Z' },
+        () => 'completed',
+      );
+
+    function add(id: number, verdict?: 'fixed' | 'still_present', failed = false) {
+      database.enqueuePullRequest({
+        action: 'synchronize',
+        deliveryId: 'delivery-' + id,
+        headSha: String(id).repeat(40),
+        installationId: 42,
+        policyVersion: 'v1',
+        pullRequestNumber: 1,
+        repository: 'owner/repo',
+      });
+      const job = database.claimNextJob()!;
+      database.recordReviewArtifact(job.id, {
+        ...result,
+        findings: verdict ? [] : result.findings,
+        finding_updates: verdict
+          ? [{ fingerprint, status: verdict, evidence: 'evidence ' + id }]
+          : [],
+      });
+      database.updateJob({
+        id: job.id,
+        expectedStates: ['CHECKING_OUT'],
+        state: failed ? 'FAILED' : 'DONE',
+        ...(!verdict ? { publishedReviewId: id } : {}),
+      });
+    }
+
+    add(2);
+    expect(read().findings).toMatchObject([{ state: 'pending', first: { id: 2 } }]);
+    add(3, 'still_present');
+    add(4, 'fixed');
+    add(5, 'fixed');
+    add(6, 'still_present', true);
+    expect(read().findings).toMatchObject([
+      { state: 'fixed', latest: { id: 5, evidence: 'evidence 5' } },
+    ]);
+    add(7);
+    expect(read().findings).toMatchObject([
+      { state: 'still_present', first: { id: 2 }, latest: { id: 7 } },
+    ]);
+  });
+
   it('reports unknown dependencies until they have been observed', async () => {
     const { url } = await fixture();
     const response = await fetch(`${url}/api/v1/status`);
