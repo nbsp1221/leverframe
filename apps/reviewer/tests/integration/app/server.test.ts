@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ServerConfig } from '../../../src/app/config.js';
+import { createObservations } from '../../../src/app/server-common.js';
 import { createLeverframeServer } from '../../../src/app/server.js';
 import { CredentialStore } from '../../../src/github/credentials.js';
 import { createWebhookSignature } from '../../../src/github/webhook.js';
@@ -25,6 +26,7 @@ const config: ServerConfig = {
   resourcesDirectory: '/unused/resources',
   sandboxTemplate: `leverframe-review-sandbox:sha256-${'a'.repeat(64)}`,
   development: {
+    model: 'development-model',
     commitSkillDirectory: '/agent-skills/commit',
     createPrSkillDirectory: '/agent-skills/create-pr',
     verificationCommand: 'pnpm check',
@@ -39,7 +41,10 @@ afterEach(() => {
   }
 });
 
-async function startServer(hooks: Parameters<typeof createLeverframeServer>[3] = {}) {
+async function startServer(
+  hooks: Parameters<typeof createLeverframeServer>[3] = {},
+  surface: 'private' | 'webhook' = 'private',
+) {
   const temporaryDirectory = mkdtempSync(join(tmpdir(), 'leverframe-test-'));
   const credentials = new CredentialStore(temporaryDirectory);
   credentials.write({
@@ -51,7 +56,7 @@ async function startServer(hooks: Parameters<typeof createLeverframeServer>[3] =
     webhookSecret: secret,
   });
   const database = new JobDatabase(':memory:');
-  const server = createLeverframeServer(config, database, credentials, hooks);
+  const server = createLeverframeServer(config, database, credentials, hooks, undefined, surface);
   await new Promise<void>((resolve) => {
     server.listen(0, '127.0.0.1', resolve);
   });
@@ -101,6 +106,48 @@ function commandBody(): Buffer {
 }
 
 describe('Leverframe server', () => {
+  it('exposes only signed webhook delivery on the public listener without a reverse proxy', async () => {
+    const observations = createObservations();
+    const { url: privateUrl } = await startServer({ observations });
+    const { url, database } = await startServer({ observations }, 'webhook');
+    for (const path of [
+      '/api/v1/settings/reviews',
+      '/api/v1/status',
+      '/setup/github',
+      '/docs',
+      '/openapi.json',
+      '/healthz',
+      '/en/reviews',
+      '/webhooks/github',
+      '/webhooks/github?extra=1',
+      '/webhooks/github/',
+    ]) {
+      expect((await fetch(`${url}${path}`, { redirect: 'manual' })).status).toBe(404);
+      expect((await fetch(`${url}${path}`, { method: 'POST', body: '{}' })).status).toBe(
+        path === '/webhooks/github' ? 401 : 404,
+      );
+    }
+
+    const status = async (): Promise<unknown> =>
+      (await fetch(`${privateUrl}/api/v1/status`)).json();
+
+    await expect(status()).resolves.toMatchObject({ github: { status: 'unknown' } });
+    const body = webhookBody();
+    const response = await fetch(`${url}/webhooks/github`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-github-delivery': 'public-listener-test',
+        'x-github-event': 'pull_request',
+        'x-hub-signature-256': createWebhookSignature(body, secret),
+      },
+      body: body.toString('utf8'),
+    });
+    expect(response.status).toBe(202);
+    expect(database.countJobs()).toBe(1);
+    await expect(status()).resolves.toMatchObject({ github: { status: 'healthy' } });
+  });
+
   it('reports health', async () => {
     const { url } = await startServer();
     const response = await fetch(`${url}/healthz`);

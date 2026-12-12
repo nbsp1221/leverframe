@@ -35,6 +35,7 @@ const config = {
   resourcesDirectory: '/unused',
   sandboxTemplate: `leverframe-review-sandbox:sha256-${'a'.repeat(64)}`,
   development: {
+    model: 'development-model',
     commitSkillDirectory: '/agent-skills/commit',
     createPrSkillDirectory: '/agent-skills/create-pr',
     verificationCommand: 'pnpm check',
@@ -236,7 +237,14 @@ describe('versioned reviewer API contracts', () => {
     expect(list.page_size).toBe(20);
     expect(list.items).toHaveLength(20);
     expect(list.items[0]?.id).toBeGreaterThan(list.items[1]?.id ?? 0);
-    expect((await fetch(`${url}/api/v1/reviews?status=completed`)).status).toBe(200);
+    const completed = reviewListResponseSchema.parse(
+      await (await fetch(`${url}/api/v1/reviews?status=completed`)).json(),
+    );
+    expect(completed.items[0]).toMatchObject({
+      id: job.id,
+      findings_count: 1,
+      highest_severity: 'high',
+    });
     expect((await fetch(`${url}/api/v1/reviews?status=Completed`)).status).toBe(200);
     expect((await fetch(`${url}/api/v1/reviews?status=completed,FAILED`)).status).toBe(200);
     expect((await fetch(`${url}/api/v1/reviews?page=0`)).status).toBe(422);
@@ -509,7 +517,9 @@ describe('versioned reviewer API contracts', () => {
     const reopened = new JobDatabase(path, { dataRoot: root });
     const list = reopened.listReviewJobs({ page: 1, evaluation: 'needs_evaluation' });
     expect(list.totalItems).toBe(0);
-    expect(list.items[0]?.findingsCount ?? 0).toBe(0);
+    const row = reopened.listReviewJobs({ page: 1 }).items[0];
+    expect(row?.findingsCount).toBe(0);
+    expect(row?.highestSeverity).toBeUndefined();
     reopened.close();
     rmSync(root, { recursive: true, force: true });
   });

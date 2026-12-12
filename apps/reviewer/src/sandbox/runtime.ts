@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import type { ReviewModel } from '@repo/contracts/review-settings';
 import { runProcess } from '../system/process.js';
+import { discoverReviewModels } from './review-models.js';
 
 const minimumSbxVersion = [0, 39, 0] as const;
 
@@ -70,7 +72,7 @@ export async function preflightSandboxRuntime(
   template: string,
   hostVisibleWorkspaceRoot: string,
   signal?: AbortSignal,
-): Promise<string> {
+): Promise<{ evidence: string; models: ReviewModel[] }> {
   const identity = await inspectSandboxRuntime(template, signal === undefined ? {} : { signal });
   mkdirSync(hostVisibleWorkspaceRoot, { recursive: true, mode: 0o700 });
   const workspace = mkdtempSync(join(hostVisibleWorkspaceRoot, '.sandbox-preflight-'));
@@ -90,7 +92,11 @@ export async function preflightSandboxRuntime(
     );
     created = true;
     const evidence = await probeSandboxEnvironment(name, signal);
-    return `template=${identity.template}\nsbx=${identity.cliVersion}\n${evidence}`;
+    const models = await discoverReviewModels(name, signal);
+    return {
+      evidence: `template=${identity.template}\nsbx=${identity.cliVersion}\n${evidence}\nreview_models=${models.length}`,
+      models,
+    };
   } finally {
     try {
       const cleanup = runProcess('sbx', ['rm', '--force', name], {

@@ -17,6 +17,9 @@ fi
 
 docker buildx build \
   --build-arg "SANDBOX_BASE_IMAGE=${SANDBOX_BASE_IMAGE}" \
+  --build-arg "CODEX_VERSION=${CODEX_VERSION}" \
+  --build-arg "CODEX_INTEGRITY_AMD64=${CODEX_INTEGRITY_AMD64}" \
+  --build-arg "CODEX_INTEGRITY_ARM64=${CODEX_INTEGRITY_ARM64}" \
   --build-arg "NODE_VERSION=${NODE_VERSION}" \
   --build-arg "NODE_SHA256_AMD64=${NODE_SHA256_AMD64}" \
   --build-arg "NODE_SHA256_ARM64=${NODE_SHA256_ARM64}" \
