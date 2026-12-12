@@ -47,6 +47,7 @@ services:
     init: true
     restart: unless-stopped
     environment:
+      APP_UI_BASE_URL: ${APP_UI_BASE_URL:?Set APP_UI_BASE_URL in .env}
       HOSTNAME: 0.0.0.0
       NODE_ENV: production
       PORT: '6572'

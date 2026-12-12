@@ -4,7 +4,9 @@ test('serves the UI, API, setup and local API documentation through Next.js alon
   request,
   baseURL,
 }) => {
-  expect((await request.get('/en/reviews')).status()).toBe(200);
+  const page = await request.get('/en/reviews');
+  expect(page.status()).toBe(200);
+  expect(await page.text()).toContain(`content="${baseURL}/brand/og-image.png"`);
   expect((await request.get('/healthz')).status()).toBe(200);
   const setup = await request.get('/setup/github', { maxRedirects: 0 });
   expect(setup.status()).toBe(409);

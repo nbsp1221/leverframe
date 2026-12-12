@@ -37,7 +37,7 @@ async function fixture(): Promise<string> {
       githubAppName: 'test',
       model: 'model',
       port: 6571,
-      uiBaseUrl: 'https://leverframe.retn0.dev',
+      uiBaseUrl: 'https://leverframe.example.com',
       webhookUrl: 'https://github.example.com/webhooks/github',
       reasoningEffort: 'low',
       resourcesDirectory: join(directory, 'resources'),

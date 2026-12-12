@@ -4,7 +4,7 @@ import { getLocale } from 'next-intl/server';
 import { ThemeProvider } from '../src/components/theme-provider';
 
 export const metadata: Metadata = {
-  metadataBase: new URL('https://leverframe.retn0.dev'),
+  metadataBase: new URL(process.env.APP_UI_BASE_URL ?? 'http://127.0.0.1:6572'),
   title: {
     default: 'Leverframe',
     template: '%s · Leverframe',

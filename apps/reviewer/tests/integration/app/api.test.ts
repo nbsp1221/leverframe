@@ -28,7 +28,7 @@ const config = {
   githubAppName: 'test',
   model: 'model',
   port: 6571,
-  uiBaseUrl: 'https://leverframe.retn0.dev',
+  uiBaseUrl: 'https://leverframe.example.com',
   webhookUrl: 'https://example.test/webhooks/github',
   reasoningEffort: 'low' as const,
   resourcesDirectory: '/unused',

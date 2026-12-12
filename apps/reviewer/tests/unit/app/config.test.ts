@@ -15,7 +15,7 @@ describe('server configuration', () => {
         ...models,
         APP_DATA_DIRECTORY: '/workspace/.leverframe',
         APP_PORT: '6571',
-        APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
+        APP_UI_BASE_URL: 'https://leverframe.example.com',
         GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
         GITHUB_ALLOWED_OWNER_ID: '42',
         GITHUB_APP_NAME: 'example-leverframe-app',
@@ -30,7 +30,7 @@ describe('server configuration', () => {
       githubAppName: 'example-leverframe-app',
       model: 'review-model',
       port: 6571,
-      uiBaseUrl: 'https://leverframe.retn0.dev',
+      uiBaseUrl: 'https://leverframe.example.com',
       webhookUrl: 'https://github.example.com/webhooks/github',
       reasoningEffort: 'medium',
       resourcesDirectory: join(process.cwd(), 'resources'),
@@ -42,7 +42,7 @@ describe('server configuration', () => {
     expect(
       loadServerConfig({
         ...models,
-        APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
+        APP_UI_BASE_URL: 'https://leverframe.example.com',
         GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
         GITHUB_ALLOWED_OWNER_ID: '42',
         GITHUB_APP_NAME: 'example-leverframe-app',
@@ -60,7 +60,7 @@ describe('server configuration', () => {
       expect(
         loadServerConfig({
           ...models,
-          APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
+          APP_UI_BASE_URL: 'https://leverframe.example.com',
           GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
           APP_RESOURCES_DIRECTORY: resourcesDirectory,
           GITHUB_ALLOWED_OWNER_ID: '42',
@@ -79,7 +79,7 @@ describe('server configuration', () => {
       expect(() =>
         loadServerConfig({
           ...models,
-          APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
+          APP_UI_BASE_URL: 'https://leverframe.example.com',
           GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
           APP_RESOURCES_DIRECTORY: resourcesDirectory,
           GITHUB_ALLOWED_OWNER_ID: '42',
@@ -109,7 +109,7 @@ describe('server configuration', () => {
     expect(
       loadServerConfig({
         ...models,
-        APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
+        APP_UI_BASE_URL: 'https://leverframe.example.com',
         GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
         GITHUB_ALLOWED_OWNER_ID: '42',
         GITHUB_APP_NAME: 'example-leverframe-app',
@@ -125,7 +125,7 @@ describe('server configuration', () => {
     expect(() =>
       loadServerConfig({
         ...models,
-        APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
+        APP_UI_BASE_URL: 'https://leverframe.example.com',
         GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
         GITHUB_ALLOWED_OWNER_ID: '42',
         GITHUB_APP_NAME: 'example-leverframe-app',

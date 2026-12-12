@@ -21,7 +21,11 @@ export default defineConfig({
     {
       command: 'pnpm exec next dev --hostname 127.0.0.1 --port 16721',
       cwd: '.',
-      env: { NODE_ENV: 'development', REVIEWER_INTERNAL_URL: 'http://127.0.0.1:16722' },
+      env: {
+        APP_UI_BASE_URL: 'http://127.0.0.1:16721',
+        NODE_ENV: 'development',
+        REVIEWER_INTERNAL_URL: 'http://127.0.0.1:16722',
+      },
       reuseExistingServer: false,
       timeout: 120_000,
       url: 'http://127.0.0.1:16721/en/reviews',
