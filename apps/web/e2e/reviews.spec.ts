@@ -33,7 +33,9 @@ test('missing and failed reviews provide a path back', async ({ page }) => {
   await expect(page.getByText('Fixture checkout failed').first()).toBeVisible();
 });
 
-test('live activity preserves retained events across state-only snapshots', async ({ page }) => {
+test('live activity preserves retained events and only reports observed command outcomes', async ({
+  page,
+}) => {
   const retainedEvent = {
     schema_version: 1,
     sequence: 1,
@@ -50,6 +52,15 @@ test('live activity preserves retained events across state-only snapshots', asyn
     message: 'Retained activity from the initial snapshot',
     notice_code: null,
   };
+  const omitted = {
+    ...retainedEvent,
+    sequence: 2,
+    type: 'command_completed',
+    item_id: 'probe',
+    command: 'pnpm test # lf-check:C1',
+    message: null,
+    status: 'event_omitted',
+  };
   const runningSnapshot = {
     review_id: 3,
     available: true,
@@ -60,15 +71,27 @@ test('live activity preserves retained events across state-only snapshots', asyn
     started_at: '2026-08-24T00:00:00.000Z',
     process_heartbeat_at: null,
     last_activity_at: retainedEvent.observed_at,
-    last_sequence: 1,
+    last_sequence: 4,
     trace_truncated: false,
     current_command: null,
-    events: [retainedEvent],
+    events: [
+      retainedEvent,
+      omitted,
+      { ...omitted, sequence: 3, status: 'completed', exit_code: 0 },
+      {
+        ...omitted,
+        sequence: 4,
+        item_id: 'lint',
+        command: 'pnpm lint',
+        status: 'failed',
+        exit_code: 1,
+      },
+    ],
   };
   await page.route('**/api/v1/reviews/3/execution', (route) =>
     route.fulfill({ json: runningSnapshot }),
   );
-  await page.route('**/api/v1/reviews/3/execution/events?after=1', (route) =>
+  await page.route('**/api/v1/reviews/3/execution/events?after=4', (route) =>
     route.fulfill({
       status: 200,
       headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' },
@@ -85,7 +108,14 @@ test('live activity preserves retained events across state-only snapshots', asyn
   await expect(
     page.getByText('Retained activity from the initial snapshot', { exact: true }),
   ).toBeVisible();
+  await expect(page.getByText(`Completed · ${omitted.command}`, { exact: true })).toBeVisible();
+  await expect(page.getByText('Failed · pnpm lint', { exact: true })).toBeVisible();
+  await expect(page.getByText(`Failed · ${omitted.command}`, { exact: true })).toHaveCount(0);
   await expect(page.getByText('No activity to show yet.', { exact: true })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Execution details' }).click();
+  await expect(page.getByText('Command completed · exit code 0')).toBeVisible();
+  await expect(page.getByText(omitted.command, { exact: true })).toHaveCount(1);
 });
 
 test('live activity refreshes the server detail after a terminal snapshot', async ({ page }) => {

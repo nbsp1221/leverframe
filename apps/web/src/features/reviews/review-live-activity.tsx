@@ -212,9 +212,11 @@ export function ReviewLiveActivity({ reviewId, mode, initialStatus }: Props) {
 }
 
 function isUsefulEvent(event: ReviewExecutionEvent): boolean {
+  if (event.type === 'command_completed') {
+    return event.exit_code !== null || event.status === 'failed';
+  }
   return [
     'command_started',
-    'command_completed',
     'agent_message',
     'tool_activity',
     'turn_failed',
