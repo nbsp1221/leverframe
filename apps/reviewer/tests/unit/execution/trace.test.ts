@@ -148,13 +148,14 @@ describe('execution trace', () => {
     recorder.write(
       `${JSON.stringify({
         type: 'item.started',
-        item: { id: 'cmd', type: 'command_execution', command: 'long-test' },
+        item: { id: 'cmd', type: 'command_execution', command: 'long-test # lf-check:C1' },
       })}\n`,
     );
     recorder.write('x'.repeat(1024 * 1024 + 1));
     recorder.write('\n');
     const liveSnapshot = store.read(12, 1);
     expect(liveSnapshot.currentCommand).toBeNull();
+    expect(recorder.checks.get('C1')).toBeUndefined();
     expect(liveSnapshot.events).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ notice_code: 'OVERSIZED_CODEX_EVENT' }),
@@ -171,6 +172,7 @@ describe('execution trace', () => {
 
   it('persists the trace-limit notice when the byte limit is reached', () => {
     const store = fixture();
+    store.append(16, 1, { type: 'command_started', itemId: 'pending', command: 'pnpm test' });
     for (let index = 0; index < executionTraceLimits.eventCount; index += 1) {
       store.append(16, 1, {
         type: 'command_completed',
@@ -181,6 +183,7 @@ describe('execution trace', () => {
 
     const snapshot = store.read(16, 1);
     expect(snapshot.traceTruncated).toBe(true);
+    expect(snapshot.currentCommand).toBeNull();
     expect(snapshot.events.at(-1)).toMatchObject({
       type: 'trace_notice',
       notice_code: 'TRACE_LIMIT_REACHED',

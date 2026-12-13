@@ -67,6 +67,17 @@ describe('review execution state', () => {
     expect(started.current_command?.command).toBe('pnpm test');
     expect(applyExecutionEvent(started, started.events[0] ?? event({}))).toBe(started);
 
+    const truncated = applyExecutionEvent(
+      started,
+      event({
+        sequence: 2,
+        type: 'trace_notice',
+        notice_code: 'TRACE_LIMIT_REACHED',
+      }),
+    );
+    expect(truncated.trace_truncated).toBe(true);
+    expect(truncated.current_command).toBeNull();
+
     const completed = applyExecutionEvent(
       started,
       event({

@@ -43,6 +43,7 @@ interface ActiveReview {
 export class ReviewWorker {
   readonly #activeReviews = new Map<string, ActiveReview>();
   #running = false;
+  #waitingForCredentials = false;
   #shutdownRequested = false;
   #loopPromise: Promise<void> | undefined;
   #stopPromise: Promise<void> | undefined;
@@ -148,13 +149,18 @@ export class ReviewWorker {
   }
 
   #readyCredentials(): GitHubAppCredentials | undefined {
-    if (!this.options.database.hasQueuedJobs() || !this.options.credentials.exists()) {
+    if (!this.options.database.hasQueuedJobs()) {
       return undefined;
     }
     try {
-      return this.options.credentials.read();
+      const credentials = this.options.credentials.read();
+      this.#waitingForCredentials = false;
+      return credentials;
     } catch {
-      // A partial restore can leave all files present but unreadable.
+      if (!this.#waitingForCredentials) {
+        console.warn('Review queue paused: GitHub App credentials are missing or unreadable.');
+        this.#waitingForCredentials = true;
+      }
       return undefined;
     }
   }
@@ -291,11 +297,14 @@ export class ReviewWorker {
       let result: ReviewResult;
       let reviewableLines: ReviewableLines = new Map();
       if (knownReviewId !== undefined) {
-        const stored = this.options.database.getReviewArtifact(job.id)?.result;
-        if (!stored) {
+        const stored = this.options.database.getReviewArtifact(job.id);
+        if (!stored?.result) {
           throw new Error('The published review artifact is unavailable');
         }
-        result = stored;
+        result = stored.result;
+        if (stored.reviewBoundary) {
+          ({ reviewMode, reviewBaseSha } = stored.reviewBoundary);
+        }
       } else {
         const jobDirectory = join(this.options.jobsDirectory, String(job.id));
         mkdirSync(jobDirectory, { recursive: true, mode: 0o700 });
@@ -401,7 +410,10 @@ export class ReviewWorker {
           throw new Error('review job could not enter VALIDATING');
         }
         phase = 'VALIDATING';
-        this.options.database.recordReviewArtifact(job.id, result);
+        this.options.database.recordReviewArtifact(job.id, {
+          ...result,
+          reviewBoundary: { reviewMode, reviewBaseSha },
+        });
       }
       const transitionedToPublishing = this.options.database.updateJob({
         attempt: job.attempt ?? 0,

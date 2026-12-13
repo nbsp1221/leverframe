@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
+import { z } from 'zod';
 import { FindingHistory, type ObservationJob, type PreviousReview } from '../review/history.js';
 import { type ReviewResult, reviewResultSchema } from '../review/result.js';
 import { transaction } from './connection.js';
@@ -10,7 +11,21 @@ export interface ReviewJobReference {
   repository: string;
 }
 
+// The sandbox can fall back to a full review. Keep its effective scope with
+// the artifact so a publication retry never has to infer it from later PR state.
+const storedReviewSchema = reviewResultSchema.extend({
+  reviewBoundary: z
+    .object({
+      reviewMode: z.enum(['full', 'incremental']),
+      reviewBaseSha: z.string().min(1),
+    })
+    .optional(),
+});
+
+export type StoredReviewResult = z.infer<typeof storedReviewSchema>;
+
 export interface ReviewArtifact {
+  reviewBoundary?: StoredReviewResult['reviewBoundary'];
   contentHash?: string;
   result?: ReviewResult;
   available: boolean;
@@ -146,8 +161,8 @@ export class ReviewRepository {
     });
   }
 
-  recordReviewArtifact(jobId: number, result: ReviewResult, schemaVersion?: string): string {
-    const parsedResult = reviewResultSchema.parse(result);
+  recordReviewArtifact(jobId: number, result: StoredReviewResult, schemaVersion?: string): string {
+    const parsedResult = storedReviewSchema.parse(result);
     const resultJson = JSON.stringify(parsedResult);
     const contentHash = hashContent(resultJson);
     const now = new Date().toISOString();
@@ -191,10 +206,12 @@ export class ReviewRepository {
       ) {
         return { available: false, unavailableReason: 'CORRUPT_HASH' };
       }
+      const { reviewBoundary, ...result } = storedReviewSchema.parse(JSON.parse(row.result_json));
       return {
         available: true,
+        ...(reviewBoundary && { reviewBoundary }),
         ...(typeof row.content_hash === 'string' ? { contentHash: row.content_hash } : {}),
-        result: reviewResultSchema.parse(JSON.parse(row.result_json)),
+        result,
       };
     } catch {
       return { available: false, unavailableReason: 'CORRUPT_JSON' };

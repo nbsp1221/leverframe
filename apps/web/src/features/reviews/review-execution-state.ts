@@ -17,6 +17,9 @@ export function applyExecutionEvent(
   } else if (event.type === 'command_completed' && currentCommand?.item_id === event.item_id) {
     currentCommand = null;
   }
+  const traceTruncated =
+    snapshot.trace_truncated ||
+    (event.type === 'trace_notice' && event.notice_code === 'TRACE_LIMIT_REACHED');
   return {
     ...snapshot,
     available: true,
@@ -28,10 +31,8 @@ export function applyExecutionEvent(
         ? snapshot.last_activity_at
         : event.observed_at,
     last_sequence: Math.max(snapshot.last_sequence, event.sequence),
-    trace_truncated:
-      snapshot.trace_truncated ||
-      (event.type === 'trace_notice' && event.notice_code === 'TRACE_LIMIT_REACHED'),
-    current_command: currentCommand,
+    trace_truncated: traceTruncated,
+    current_command: traceTruncated ? null : currentCommand,
     events: [...snapshot.events, event].sort((left, right) => left.sequence - right.sequence),
   };
 }

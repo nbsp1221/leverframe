@@ -10,9 +10,9 @@ const github = vi.hoisted(() => ({
   getPullRequest: vi.fn(),
   findStatusComment: vi.fn(),
   createStatusComment: vi.fn(),
-  updateStatusComment: vi.fn(),
+  updateStatusComment: vi.fn<(input: { body: string }) => void>(),
   publishReview: vi.fn(),
-  completeCheckRun: vi.fn(),
+  completeCheckRun: vi.fn<(input: { output: { title: string } }) => void>(),
 }));
 vi.mock('../../../src/github/client.js', () => ({
   GitHubAppClient: vi.fn(function () {
@@ -38,9 +38,17 @@ it.each([true, false])(
       installationId: 1,
       policyVersion: 'v1',
     };
+    database.enqueuePullRequest({ ...input, headSha: 'c'.repeat(40), deliveryId: 'prior' });
+    const prior = database.claimNextJob()!;
+    database.recordReviewArtifact(prior.id, original);
+    database.updateJob({ id: prior.id, state: 'DONE' });
     database.enqueuePullRequest(input);
     const { id } = database.claimNextJob()!;
-    database.recordReviewArtifact(id, original);
+    // The previous head was not an ancestor, so the sandbox reviewed the full PR.
+    database.recordReviewArtifact(id, {
+      ...original,
+      reviewBoundary: { reviewMode: 'full', reviewBaseSha: baseSha },
+    });
     database.updateJob({
       id,
       state: 'PUBLISHING',
@@ -54,11 +62,10 @@ it.each([true, false])(
     github.createStatusComment.mockResolvedValue(51);
     github.publishReview.mockResolvedValue({ reviewId: 34, publishedInlineFingerprints: [] });
     const review = vi.fn();
-    let restored = false;
+    let reads = 0;
     const credentials = {
-      exists: () => restored || persisted,
       read() {
-        if (!restored) {
+        if (++reads <= 2) {
           throw new Error('incomplete registration');
         }
         return {};
@@ -71,10 +78,10 @@ it.each([true, false])(
       jobsDirectory: 'unused',
       reviewer: { review } as unknown as SandboxReviewer,
     });
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       worker.start();
       expect(database.getReviewJob(id)).toMatchObject({ state: 'QUEUED', attempt });
-      restored = true;
       await vi.waitFor(() => expect(database.getReviewJob(id)?.state).toBe('DONE'), {
         timeout: 3500,
       });
@@ -83,9 +90,19 @@ it.each([true, false])(
       expect(github.publishReview).toHaveBeenCalledWith(
         expect.objectContaining({ knownReviewId: 34, result: original }),
       );
+      expect(github.completeCheckRun.mock.lastCall?.[0].output.title).toMatch(
+        /^Code review completed/,
+      );
+      expect(github.updateStatusComment.mock.lastCall?.[0].body).toContain(
+        `/compare/${baseSha}...${headSha}`,
+      );
+      expect(warning).toHaveBeenCalledExactlyOnceWith(
+        'Review queue paused: GitHub App credentials are missing or unreadable.',
+      );
       expect(database.getReviewJob(id)?.publishedReviewId).toBe(34);
       expect(database.getReviewArtifact(id)?.result).toEqual(original);
     } finally {
+      warning.mockRestore();
       await worker.stop();
       database.close();
     }

@@ -121,6 +121,9 @@ export class ExecutionTraceStore {
         commands.delete(event.item_id);
       }
     }
+    const traceTruncated = events.some(
+      (event) => event.type === 'trace_notice' && event.notice_code === 'TRACE_LIMIT_REACHED',
+    );
     return {
       available: true,
       unavailableReason: null,
@@ -128,10 +131,8 @@ export class ExecutionTraceStore {
       processHeartbeatAt,
       lastActivityAt,
       lastSequence: events.at(-1)?.sequence ?? 0,
-      traceTruncated: events.some(
-        (event) => event.type === 'trace_notice' && event.notice_code === 'TRACE_LIMIT_REACHED',
-      ),
-      currentCommand: [...commands.values()].at(-1) ?? null,
+      traceTruncated,
+      currentCommand: traceTruncated ? null : ([...commands.values()].at(-1) ?? null),
       events,
     };
   }

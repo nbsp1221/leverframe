@@ -29,7 +29,12 @@ export class CredentialStore {
     if (present === 0) {
       return 'missing';
     }
-    return present === files.length ? 'registered' : 'incomplete';
+    try {
+      this.read();
+      return 'registered';
+    } catch {
+      return 'incomplete';
+    }
   }
 
   exists(): boolean {
@@ -41,11 +46,12 @@ export class CredentialStore {
       JSON.parse(readFileSync(this.#metadataPath, 'utf8')),
     );
 
-    return {
-      ...metadata,
-      privateKey: readFileSync(this.#privateKeyPath, 'utf8'),
-      webhookSecret: readFileSync(this.#webhookSecretPath, 'utf8').trim(),
-    };
+    const privateKey = readFileSync(this.#privateKeyPath, 'utf8');
+    const webhookSecret = readFileSync(this.#webhookSecretPath, 'utf8').trim();
+    if (!privateKey.trim() || !webhookSecret) {
+      throw new Error('GitHub App credentials are incomplete');
+    }
+    return { ...metadata, privateKey, webhookSecret };
   }
 
   write(credentials: GitHubAppCredentials): void {

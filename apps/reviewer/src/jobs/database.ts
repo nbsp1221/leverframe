@@ -12,7 +12,11 @@ import {
 } from '../storage/github-thread-repository.js';
 import { initializeSchema } from '../storage/migrations/index.js';
 import { ReviewAnalyticsRepository } from '../storage/review-analytics.js';
-import { type ReviewArtifact, ReviewRepository } from '../storage/review-repository.js';
+import {
+  type ReviewArtifact,
+  ReviewRepository,
+  type StoredReviewResult,
+} from '../storage/review-repository.js';
 import { ReviewSettingsRepository } from '../storage/review-settings-repository.js';
 import type { ManualCommand } from './command.js';
 
@@ -843,7 +847,7 @@ export class JobDatabase {
     this.#reviewRepository.recordReviewMetadata(input);
   }
 
-  recordReviewArtifact(jobId: number, result: ReviewResult, schemaVersion?: string): string {
+  recordReviewArtifact(jobId: number, result: StoredReviewResult, schemaVersion?: string): string {
     return this.#reviewRepository.recordReviewArtifact(jobId, result, schemaVersion);
   }
 

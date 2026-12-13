@@ -8,10 +8,8 @@ const MAX_RAW_EVENT_BYTES = 1024 * 1024;
 
 export class CodexExecutionRecorder {
   readonly checks = new CheckExecutions();
-  readonly #commandStarts = new Map<
-    string,
-    { command: string; startedAt: number; tag: string | undefined }
-  >();
+  readonly #commandStarts = new Map<string, { command: string; startedAt: number }>();
+  readonly #checkTags = new Map<string, string>();
   readonly #meter?: AttemptMeter;
   #buffer = '';
   #lastFailure: string | undefined;
@@ -169,8 +167,11 @@ export class CodexExecutionRecorder {
         this.#commandStarts.set(itemId, {
           command,
           startedAt: Date.now(),
-          tag: this.checks.start(command),
         });
+        const tag = this.checks.start(command);
+        if (tag) {
+          this.#checkTags.set(itemId, tag);
+        }
         this.#append({
           type: 'command_started',
           itemId,
@@ -183,6 +184,8 @@ export class CodexExecutionRecorder {
         const exitCode = numberValue(item.exit_code);
         const output = stringValue(item.aggregated_output) ?? stringValue(item.output);
         this.#commandStarts.delete(itemId);
+        const tag = this.#checkTags.get(itemId);
+        this.#checkTags.delete(itemId);
         const status = stringValue(item.status) ?? 'completed';
         const event = this.#append({
           type: 'command_completed',
@@ -195,12 +198,8 @@ export class CodexExecutionRecorder {
             : { durationMilliseconds: Date.now() - started.startedAt }),
           ...(output === undefined ? {} : { output }),
         });
-        if (
-          started?.tag &&
-          exitCode !== undefined &&
-          (status === 'completed' || status === 'failed')
-        ) {
-          this.checks.finish(started.tag, {
+        if (tag && exitCode !== undefined && (status === 'completed' || status === 'failed')) {
+          this.checks.finish(tag, {
             attempt: this.attempt,
             sequence: event?.sequence ?? null,
             exit_code: exitCode,
@@ -249,13 +248,12 @@ export class CodexExecutionRecorder {
   }
 
   #completeOrphanCommands(status: string): void {
+    // An oversized event cannot identify which command finished. Stop showing
+    // timers, but let a later matching completion supply parallel check evidence.
+    if (status !== 'event_omitted') {
+      this.#checkTags.clear();
+    }
     for (const [itemId, started] of this.#commandStarts) {
-      // An omitted event has no readable item ID. A parallel check may still
-      // complete, so keep it pending until its own completion or turn end.
-      if (status === 'event_omitted' && started.tag) {
-        continue;
-      }
-      this.#commandStarts.delete(itemId);
       this.#append({
         type: 'command_completed',
         itemId,
@@ -264,6 +262,7 @@ export class CodexExecutionRecorder {
         durationMilliseconds: Date.now() - started.startedAt,
       });
     }
+    this.#commandStarts.clear();
   }
 
   #recordOversizedNotice(): void {

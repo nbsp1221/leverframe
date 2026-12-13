@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -13,19 +13,34 @@ afterEach(() => {
 });
 
 describe('CredentialStore', () => {
+  const credentials = {
+    appId: 42,
+    clientId: 'client-id',
+    name: 'leverframe',
+    privateKey: 'private-key',
+    slug: 'leverframe',
+    webhookSecret: 'webhook-secret-long-enough',
+  };
+
+  it.each([
+    ['github-app.json', '{'],
+    ['github-app.pem', ''],
+    ['github-webhook-secret', '  '],
+  ])('treats a partial restore of %s as incomplete', (file, content) => {
+    const directory = mkdtempSync(join(tmpdir(), 'leverframe-test-'));
+    temporaryDirectories.push(directory);
+    const store = new CredentialStore(directory);
+    store.write(credentials);
+    writeFileSync(join(directory, file), content);
+
+    expect(store.registrationStatus()).toBe('incomplete');
+    expect(() => store.read()).toThrow();
+  });
+
   it('stores GitHub App credentials in separate private files', () => {
     const directory = mkdtempSync(join(tmpdir(), 'leverframe-test-'));
     temporaryDirectories.push(directory);
     const store = new CredentialStore(directory);
-    const credentials = {
-      appId: 42,
-      clientId: 'client-id',
-      name: 'leverframe',
-      privateKey: 'private-key',
-      slug: 'leverframe',
-      webhookSecret: 'webhook-secret-long-enough',
-    };
-
     store.write(credentials);
 
     expect(store.exists()).toBe(true);

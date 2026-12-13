@@ -163,6 +163,12 @@ describe('ReviewWorker Check Run start recovery', () => {
           checkRunId: 101,
           state: testCase.state,
         });
+        if (succeeded) {
+          expect(database.getReviewArtifact(job.id)?.reviewBoundary).toEqual({
+            reviewMode: 'full',
+            reviewBaseSha: 'b'.repeat(40),
+          });
+        }
         expect(startRequests).toBe(succeeded ? 2 : 3);
         expect(createdChecks).toBe(1);
         expect(review).toHaveBeenCalledTimes(succeeded ? 1 : 0);
