@@ -23,7 +23,7 @@ const nextConfig = {
   },
   devIndicators: { position: 'bottom-right' as const },
   distDir: process.env.LEVERFRAME_WEB_DIST_DIR ?? '.next',
-  allowedDevOrigins: ['localhost', '127.0.0.1', '100.80.10.10'],
+  allowedDevOrigins: ['localhost', '127.0.0.1'],
 };
 
 export default withNextIntl(nextConfig);

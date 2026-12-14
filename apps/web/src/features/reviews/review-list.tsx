@@ -46,7 +46,6 @@ import { Link, usePathname, useRouter } from '../../i18n/navigation';
 import { reviewReturnQuery } from './review-detail-navigation';
 import { formatDuration } from './review-format';
 import {
-  EvaluationSummary,
   FindingSummary,
   StatusSignal,
   columnClass,
@@ -57,25 +56,20 @@ import { reviewQueryParsers } from './review-query-parsers';
 type ReviewListProps = {
   response: ReviewListResponse;
   error?: boolean;
-  detailScenario?: string;
 };
 
 const features = tableFeatures({});
 
-export function ReviewList({ response, error = false, detailScenario }: ReviewListProps) {
+export function ReviewList({ response, error = false }: ReviewListProps) {
   const t = useTranslations('reviews');
   const common = useTranslations('common');
   const router = useRouter();
   const pathname = usePathname();
   const locale = useLocale();
   const searchParams = useSearchParams();
+
+  const [{ query, status }, setQuery] = useQueryStates(reviewQueryParsers, { shallow: false });
   const returnQuery = reviewReturnQuery(searchParams);
-  const [{ query, status, evaluation }, setQuery] = useQueryStates(
-    {
-      ...reviewQueryParsers,
-    },
-    { shallow: false },
-  );
   const [draftQuery, setDraftQuery] = useState(query);
   const [showFilters, setShowFilters] = useState(false);
 
@@ -92,38 +86,18 @@ export function ReviewList({ response, error = false, detailScenario }: ReviewLi
     return () => window.clearTimeout(timer);
   }, [draftQuery, query, setQuery]);
 
-  function updateFilter(key: 'status' | 'evaluation', value: string) {
-    void setQuery({ [key]: value === 'all' ? null : value, page: null });
+  function updateStatus(value: typeof status) {
+    void setQuery({ status: value === 'all' ? null : value, page: null });
   }
 
-  function applyQuickFilter(next: 'all' | 'needs_evaluation' | 'running') {
-    if (next === 'all') {
-      void setQuery({ status: null, evaluation: null, page: null });
-      return;
-    }
-    if (next === 'needs_evaluation') {
-      void setQuery({ status: null, evaluation: 'needs_evaluation', page: null });
-      return;
-    }
-    void setQuery({ status: 'running', evaluation: null, page: null });
-  }
-
-  const quickFilter =
-    evaluation === 'needs_evaluation' && status === 'all'
-      ? 'needs_evaluation'
-      : status === 'running' && evaluation === 'all'
-        ? 'running'
-        : status === 'all' && evaluation === 'all'
-          ? 'all'
-          : null;
-  const advancedFiltersVisible =
-    showFilters || (quickFilter === null && (status !== 'all' || evaluation !== 'all'));
+  const quickFilter = status === 'running' || status === 'all' ? status : null;
+  const advancedFiltersVisible = showFilters || quickFilter === null;
   const columns = useMemo(
-    () => createReviewColumns(t, common, detailScenario, returnQuery),
-    [common, detailScenario, returnQuery, t],
+    () => createReviewColumns(t, common, returnQuery),
+    [common, returnQuery, t],
   );
   const table = useTable({ features, data: response.items, columns });
-  const filtered = query || status !== 'all' || evaluation !== 'all';
+  const filtered = query || status !== 'all';
 
   if (error) {
     return (
@@ -165,21 +139,12 @@ export function ReviewList({ response, error = false, detailScenario }: ReviewLi
             className="inline-flex w-fit rounded-xl bg-surface-subtle p-1"
             aria-label={t('quickFilters')}
           >
-            <QuickFilterButton
-              pressed={quickFilter === 'all'}
-              onClick={() => applyQuickFilter('all')}
-            >
+            <QuickFilterButton pressed={quickFilter === 'all'} onClick={() => updateStatus('all')}>
               {t('quickAll')}
             </QuickFilterButton>
             <QuickFilterButton
-              pressed={quickFilter === 'needs_evaluation'}
-              onClick={() => applyQuickFilter('needs_evaluation')}
-            >
-              {t('quickNeedsReview')}
-            </QuickFilterButton>
-            <QuickFilterButton
               pressed={quickFilter === 'running'}
-              onClick={() => applyQuickFilter('running')}
+              onClick={() => updateStatus('running')}
             >
               {t('quickRunning')}
             </QuickFilterButton>
@@ -213,9 +178,9 @@ export function ReviewList({ response, error = false, detailScenario }: ReviewLi
 
         {advancedFiltersVisible ? (
           <div className="mt-3 flex flex-wrap justify-end gap-2">
-            <Select
+            <Select<typeof status>
               value={status}
-              onValueChange={(value) => updateFilter('status', value ?? 'all')}
+              onValueChange={(value) => updateStatus(value ?? 'all')}
             >
               <SelectTrigger className="h-10 rounded-xl" aria-label={t('statusFilter')}>
                 <SelectValue>{status === 'all' ? t('allStatuses') : t(status)}</SelectValue>
@@ -226,25 +191,6 @@ export function ReviewList({ response, error = false, detailScenario }: ReviewLi
                 <SelectItem value="completed">{t('completed')}</SelectItem>
                 <SelectItem value="failed">{t('failed')}</SelectItem>
                 <SelectItem value="superseded">{t('superseded')}</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select
-              value={evaluation}
-              onValueChange={(value) => updateFilter('evaluation', value ?? 'all')}
-            >
-              <SelectTrigger className="h-10 rounded-xl" aria-label={t('evaluationFilter')}>
-                <SelectValue>
-                  {evaluation === 'all'
-                    ? t('allEvaluations')
-                    : evaluation === 'needs_evaluation'
-                      ? t('notEvaluated')
-                      : t('evaluated')}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{t('allEvaluations')}</SelectItem>
-                <SelectItem value="needs_evaluation">{t('notEvaluated')}</SelectItem>
-                <SelectItem value="evaluated">{t('evaluated')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -294,12 +240,7 @@ export function ReviewList({ response, error = false, detailScenario }: ReviewLi
 
       <div className="divide-y divide-border/70 md:hidden">
         {response.items.map((item) => (
-          <MobileReviewRow
-            key={item.id}
-            item={item}
-            detailScenario={detailScenario}
-            returnQuery={returnQuery}
-          />
+          <MobileReviewRow key={item.id} item={item} returnQuery={returnQuery} />
         ))}
       </div>
 
@@ -346,15 +287,13 @@ function QuickFilterButton({
 
 function MobileReviewRow({
   item,
-  detailScenario,
   returnQuery,
 }: {
   item: ReviewListItem;
-  detailScenario?: string | undefined;
   returnQuery?: string | undefined;
 }) {
   const t = useTranslations('reviews');
-  const href = `/reviews/${item.id}${returnQuery ? `?${returnQuery}` : detailScenario ? `?fixture=${detailScenario}` : ''}`;
+  const href = `/reviews/${item.id}${returnQuery ? `?${returnQuery}` : ''}`;
   return (
     <div className="relative px-4 py-4">
       <Link href={href} className="block pr-9">
@@ -373,11 +312,6 @@ function MobileReviewRow({
           ) : null}
           <span className="text-xs text-muted-foreground">{formatDuration(item.duration_ms)}</span>
         </div>
-        {item.status === 'completed' ? (
-          <div className="mt-2 text-xs text-muted-foreground">
-            <EvaluationSummary item={item} t={t} />
-          </div>
-        ) : null}
       </Link>
       <Button
         variant="ghost"

@@ -1,5 +1,4 @@
 import { Buffer } from 'node:buffer';
-import { connectorMaximumResultBytes } from '@repo/contracts/connectors';
 
 async function proxy(request: Request, context: { params: Promise<{ path: string[] }> }) {
   const backend = process.env.REVIEWER_INTERNAL_URL;
@@ -10,16 +9,13 @@ async function proxy(request: Request, context: { params: Promise<{ path: string
   const target = new URL(`/api/v1/${path.map(encodeURIComponent).join('/')}`, backend);
   target.search = new URL(request.url).search;
   const headers = new Headers();
-  for (const name of ['accept', 'content-type', 'last-event-id', 'authorization', 'origin']) {
+  for (const name of ['accept', 'content-type', 'last-event-id', 'origin']) {
     const value = request.headers.get(name);
     if (value !== null) {
       headers.set(name, value);
     }
   }
-  const limit =
-    path[0] === 'connectors' && path[1] === 'agent' && path[2] === 'results'
-      ? connectorMaximumResultBytes
-      : 1024 * 1024;
+  const limit = 1024 * 1024;
   // Drain rejected uploads without retaining them, so 413 cannot reset an active upload.
   const reader = request.body?.getReader();
   const chunks: Uint8Array[] = [];

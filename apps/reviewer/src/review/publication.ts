@@ -1,5 +1,10 @@
 import type { ReviewableLines } from './diff-lines.js';
-import { type ReviewResult, findingFingerprint, findingSeverityMarkers } from './result.js';
+import {
+  type ReviewResult,
+  findingFingerprint,
+  findingSeverityMarkers,
+  renderFindingEvidence,
+} from './result.js';
 
 export interface ReviewInlineComment {
   body: string;
@@ -29,7 +34,11 @@ export function prepareReviewPublication(
     const fingerprint = findingFingerprint(finding);
     inlineFindingIndexes.add(index);
     inlineComments.push({
-      body: renderInlineFinding(finding, findingPublicationMarker(jobId, fingerprint)),
+      body: renderInlineFinding(
+        finding,
+        result.tests_run,
+        findingPublicationMarker(jobId, fingerprint),
+      ),
       fingerprint,
       line: finding.line,
       path,
@@ -69,13 +78,17 @@ export function findingResolutionMarker(jobId: number, fingerprint: string): str
   return `<!-- leverframe:resolution:${fingerprint}:job:${jobId} -->`;
 }
 
-function renderInlineFinding(finding: ReviewResult['findings'][number], marker: string): string {
+function renderInlineFinding(
+  finding: ReviewResult['findings'][number],
+  checks: ReviewResult['tests_run'],
+  marker: string,
+): string {
   return [
     `${findingSeverityMarkers[finding.severity]} **[${finding.severity.toUpperCase()}] ${finding.title}**`,
     '',
     finding.explanation,
     '',
-    `**Evidence:** ${finding.evidence}`,
+    renderFindingEvidence(finding, checks),
     '',
     `**Suggested action:** ${finding.suggested_action}`,
     '',

@@ -37,17 +37,11 @@ async function fixture(): Promise<string> {
       githubAppName: 'test',
       model: 'model',
       port: 6571,
-      uiBaseUrl: 'https://leverframe.retn0.dev',
+      uiBaseUrl: 'https://leverframe.example.com',
       webhookUrl: 'https://github.example.com/webhooks/github',
       reasoningEffort: 'low',
       resourcesDirectory: join(directory, 'resources'),
       sandboxTemplate: `leverframe-review-sandbox:sha256-${'a'.repeat(64)}`,
-      development: {
-        model: 'development-model',
-        commitSkillDirectory: '/agent-skills/commit',
-        createPrSkillDirectory: '/agent-skills/create-pr',
-        verificationCommand: 'pnpm check',
-      },
     },
     database,
     credentials,
@@ -89,118 +83,24 @@ describe('agent-readable API documentation', () => {
     };
     expect(document.openapi).toBe('3.1.0');
     expect(document.info).toMatchObject({ title: 'Leverframe Review API', version: '1.0.0' });
-    expect(document.info.description).toContain('human approval');
-    expect(document.info.description).toContain('lost response');
-    expect(document.info.description).toContain('evaluation history');
     expect(document.servers).toEqual([
       { url: '/', description: 'Same-origin private Leverframe deployment' },
     ]);
-    expect(document.components?.securitySchemes).toMatchObject({
-      DecisionAgentToken: { type: 'http', scheme: 'bearer' },
-    });
 
     const operationIds = Object.values(document.paths).flatMap((path) =>
       Object.values(path)
         .map((operation) => operation.operationId)
         .filter((operationId): operationId is string => operationId !== undefined),
     );
-    expect(operationIds).toEqual(
-      expect.arrayContaining([
-        'getLeverframeStatus',
-        'listReviews',
-        'getReviewMetrics',
-        'getReview',
-        'getReviewEvaluations',
-        'setReviewEvaluation',
-        'withdrawReviewEvaluation',
-        'setFindingEvaluation',
-        'withdrawFindingEvaluation',
-        'getFindingContext',
-        'getReviewExecution',
-        'streamReviewExecution',
-        'getReviewModelSettings',
-        'setReviewModelSettings',
-        'listDevelopmentRepositories',
-        'listDevelopmentTickets',
-        'importDevelopmentTicket',
-        'listDevelopmentRuns',
-        'createDevelopmentRun',
-        'getDevelopmentRun',
-        'answerDevelopmentClarification',
-        'resolveDevelopmentPlanApproval',
-        'streamDevelopmentRun',
-        'resolveDevelopmentPublicationApproval',
-        'cancelDevelopmentRun',
-        'cleanupDevelopmentRun',
-      ]),
-    );
-    expect(operationIds).toHaveLength(33);
     expect(new Set(operationIds).size).toBe(operationIds.length);
 
     const expectedOperations = [
       ['get', '/api/v1/settings/reviews', 'getReviewModelSettings', ['200']],
       ['put', '/api/v1/settings/reviews', 'setReviewModelSettings', ['200', '403', '422']],
-      [
-        'post',
-        '/api/v1/decisions/{id}/discard',
-        'discardDecision',
-        ['200', '404', '409', '422', '503'],
-      ],
-      ['post', '/api/v1/decisions', 'createDecision', ['200', '401', '404', '409', '422', '503']],
-      [
-        'post',
-        '/api/v1/decisions/{id}/snooze',
-        'snoozeDecision',
-        ['200', '404', '409', '422', '503'],
-      ],
-      ['get', '/api/v1/decisions', 'listDecisions', ['200', '503']],
-      ['get', '/api/v1/decisions/{id}', 'getDecision', ['200', '404', '422', '503']],
-      [
-        'post',
-        '/api/v1/decisions/{id}/answers',
-        'answerDecision',
-        ['200', '404', '409', '422', '503'],
-      ],
-      [
-        'post',
-        '/api/v1/decisions/{id}/retry',
-        'retryDecision',
-        ['200', '404', '409', '422', '503'],
-      ],
       ['get', '/api/v1/status', 'getLeverframeStatus', ['200']],
       ['get', '/api/v1/reviews', 'listReviews', ['200', '422']],
-      ['get', '/api/v1/reviews/metrics', 'getReviewMetrics', ['200']],
+      ['get', '/api/v1/reviews/analytics', 'getReviewAnalytics', ['200', '422']],
       ['get', '/api/v1/reviews/{reviewId}', 'getReview', ['200', '404', '422']],
-      [
-        'get',
-        '/api/v1/reviews/{reviewId}/evaluations',
-        'getReviewEvaluations',
-        ['200', '404', '422'],
-      ],
-      [
-        'put',
-        '/api/v1/reviews/{reviewId}/evaluation',
-        'setReviewEvaluation',
-        ['200', '404', '409', '422'],
-      ],
-      [
-        'delete',
-        '/api/v1/reviews/{reviewId}/evaluation',
-        'withdrawReviewEvaluation',
-        ['200', '404', '409', '422'],
-      ],
-      [
-        'put',
-        '/api/v1/reviews/{reviewId}/findings/{fingerprint}/evaluation',
-        'setFindingEvaluation',
-        ['200', '404', '409', '422'],
-      ],
-      [
-        'delete',
-        '/api/v1/reviews/{reviewId}/findings/{fingerprint}/evaluation',
-        'withdrawFindingEvaluation',
-        ['200', '404', '409', '422'],
-      ],
       [
         'get',
         '/api/v1/reviews/{reviewId}/findings/{fingerprint}/context',
@@ -214,59 +114,8 @@ describe('agent-readable API documentation', () => {
         'streamReviewExecution',
         ['200', '404', '422'],
       ],
-      [
-        'get',
-        '/api/v1/development/repositories',
-        'listDevelopmentRepositories',
-        ['200', '422', '503'],
-      ],
-      ['get', '/api/v1/development/tickets', 'listDevelopmentTickets', ['200', '503']],
-      [
-        'get',
-        '/api/v1/development/tickets/{ticketId}/import',
-        'importDevelopmentTicket',
-        ['200', '422', '503'],
-      ],
-      ['get', '/api/v1/development/runs', 'listDevelopmentRuns', ['200']],
-      ['post', '/api/v1/development/runs', 'createDevelopmentRun', ['201', '409', '422', '503']],
-      ['get', '/api/v1/development/runs/{runId}', 'getDevelopmentRun', ['200', '404', '422']],
-      [
-        'post',
-        '/api/v1/development/runs/{runId}/clarification-answer',
-        'answerDevelopmentClarification',
-        ['202', '404', '409', '422'],
-      ],
-      [
-        'post',
-        '/api/v1/development/runs/{runId}/plan-approval',
-        'resolveDevelopmentPlanApproval',
-        ['202', '404', '409', '422'],
-      ],
-      [
-        'get',
-        '/api/v1/development/runs/{runId}/events',
-        'streamDevelopmentRun',
-        ['200', '404', '422'],
-      ],
-      [
-        'post',
-        '/api/v1/development/runs/{runId}/publication-approval',
-        'resolveDevelopmentPublicationApproval',
-        ['202', '404', '409', '422'],
-      ],
-      [
-        'post',
-        '/api/v1/development/runs/{runId}/cancel',
-        'cancelDevelopmentRun',
-        ['202', '404', '409', '422'],
-      ],
-      [
-        'post',
-        '/api/v1/development/runs/{runId}/cleanup',
-        'cleanupDevelopmentRun',
-        ['202', '404', '409', '422'],
-      ],
     ] as const;
+    expect(operationIds).toHaveLength(expectedOperations.length);
     expect(Object.keys(document.paths).sort()).toEqual(
       [...new Set(expectedOperations.map(([, path]) => path))].sort(),
     );
@@ -302,15 +151,8 @@ describe('agent-readable API documentation', () => {
     expect(commaSeparatedStatusPattern).toBeDefined();
     expect(new RegExp(commaSeparatedStatusPattern ?? '').test('completed,failed')).toBe(true);
     expect(commaSeparatedStatusPattern).not.toContain('/i');
-    expect(
-      document.paths['/api/v1/reviews/{reviewId}/evaluation']?.delete?.responses?.['422']
-        ?.description,
-    ).toContain('INVALID_EVALUATION');
 
     const serialized = JSON.stringify(document);
-    expect(serialized).toContain('expected_previous_id');
-    expect(serialized).toContain('false_positive');
-    expect(serialized).toContain('STALE_EVALUATION');
     expect(serialized).not.toMatch(
       /(?:leverframe\.retn0\.dev|\/home\/retn0|private[_ -]?key|webhook[_ -]?secret)/i,
     );
@@ -344,11 +186,8 @@ describe('agent-readable API documentation', () => {
     expect(first.headers.get('content-type')).toContain('text/markdown');
     const firstMarkdown = await first.text();
     expect(await second.text()).toBe(firstMarkdown);
-    expect(firstMarkdown).toContain('/api/v1/reviews/{reviewId}/evaluation');
-    expect(firstMarkdown).toContain('human-approved overall judgment');
-    expect(firstMarkdown).toContain('expected_previous_id');
-    expect(firstMarkdown).toContain('false_positive');
-    expect(firstMarkdown).toContain('Status: 409');
+    expect(firstMarkdown).toContain('/api/v1/reviews/{reviewId}/execution');
+    expect(firstMarkdown).toContain('/api/v1/reviews/analytics');
     expect(firstMarkdown).not.toMatch(
       /(?:leverframe\.retn0\.dev|\/home\/retn0|private[_ -]?key|webhook[_ -]?secret)/i,
     );

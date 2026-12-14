@@ -1,17 +1,9 @@
-import type {
-  DevelopmentRepository,
-  DevelopmentTicket,
-  DevelopmentTicketImport,
-  dependencyStatusSchema,
-  reviewStatusSchema,
-} from '@repo/contracts';
+import type { dependencyStatusSchema, reviewStatusSchema } from '@repo/contracts';
 import type { ReviewModel } from '@repo/contracts/review-settings';
 import type { Context } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { z } from 'zod';
-import { errorResponseSchema, evaluationHistorySchema, reviewDetailSchema } from '@repo/contracts';
-import type { ConnectorRuntime } from '../connectors/runtime.js';
-import type { DecisionService } from '../decisions/service.js';
+import { errorResponseSchema, reviewDetailSchema } from '@repo/contracts';
 import type { ManualCommand } from '../jobs/command.js';
 import type {
   JobDatabase,
@@ -19,11 +11,8 @@ import type {
   PullRequestJobInput,
 } from '../jobs/database.js';
 import { findingFingerprint } from '../review/result.js';
-import { EvaluationConflictError } from '../storage/evaluation-repository.js';
-import type { DecisionRegistration } from './routes/decisions.js';
 
 export const pageSize = 20 as const;
-export const historyLimit = 100;
 
 export type Dependency = 'api' | 'database' | 'worker' | 'sandbox' | 'github';
 
@@ -38,51 +27,11 @@ export type Observations = Record<Dependency, Observation>;
 export interface ServerHooks {
   observations?: Observations;
   reviewModels?: readonly ReviewModel[];
-  decisions?: DecisionService;
-  connectors?: ConnectorRuntime;
-  decisionRegistration?: DecisionRegistration | undefined;
   isSandboxAvailable?: () => boolean | Promise<boolean>;
   isWorkerRunning?: () => boolean | Promise<boolean>;
   onJobQueued?: (job: PullRequestJobInput) => void;
   onManualCommand?: (command: ManualCommand) => Promise<{ status: string }>;
   onPullRequestCancelled?: (cancellation: PullRequestCancellationInput) => void;
-  onDevelopmentRunCreated?: (runId: number) => void;
-  onDevelopmentRunCancelled?: (runId: number) => Promise<void>;
-  onDevelopmentRunCleanup?: (runId: number) => Promise<void>;
-  listDevelopmentRepositories?: () => Promise<readonly DevelopmentRepository[]>;
-  resolveDevelopmentRepository?: (repository: string) => Promise<
-    | {
-        baseSha: string;
-        cloneUrl: string;
-        defaultBranch: string;
-        installationId: number;
-        repositoryId: number;
-      }
-    | undefined
-  >;
-  listDevelopmentTickets?: () => Promise<readonly DevelopmentTicket[]>;
-  importDevelopmentTicket?: (id: string) => Promise<DevelopmentTicketImport>;
-  onDevelopmentClarificationAnswer?: (input: {
-    runId: number;
-    interruptId: number;
-    interruptLockVersion: number;
-    answers: Record<string, string[]>;
-  }) => void;
-  onDevelopmentPlanApproval?: (input: {
-    runId: number;
-    interruptId: number;
-    interruptLockVersion: number;
-    approve: boolean;
-    response?: string;
-  }) => void;
-  onDevelopmentPublicationApproval?: (input: {
-    runId: number;
-    interruptId: number;
-    interruptLockVersion: number;
-    candidateHash: string;
-    approve: boolean;
-    response?: string;
-  }) => void;
   /** Optional bounded context adapter. It must never return credentials or an entire diff. */
   getFindingContext?: (input: {
     repository: string;
@@ -155,67 +104,10 @@ export function mapStatus(state: string): z.infer<typeof reviewStatusSchema> {
   return 'unknown';
 }
 
-export function mapEvaluation(
-  value: ReturnType<JobDatabase['getCurrentEvaluation']>,
-): Record<string, unknown> | null {
-  if (value === undefined) {
-    return null;
-  }
-  return {
-    id: value.id,
-    target_type: value.targetType,
-    finding_fingerprint: value.findingFingerprint ?? null,
-    verdict: value.verdict ?? null,
-    rationale: value.rationale ?? null,
-    source: value.source,
-    action: value.action,
-    supersedes_id: value.supersedesId ?? null,
-    created_at: value.createdAt,
-  };
-}
-
 export function isoOrNull(value: unknown): string | null {
   return typeof value === 'string' && Number.isFinite(Date.parse(value))
     ? new Date(value).toISOString()
     : null;
-}
-
-export function evaluationError(c: Context, error: unknown) {
-  if (error instanceof EvaluationConflictError) {
-    return apiError(
-      c,
-      409,
-      error.message,
-      'STALE_EVALUATION',
-      error.current === undefined ? undefined : mapEvaluation(error.current),
-    );
-  }
-  const message = error instanceof Error ? error.message : 'invalid evaluation';
-  if (message.includes('not found') || message.includes('does not exist')) {
-    return apiError(c, 422, message, 'INVALID_TARGET');
-  }
-  if (message.includes('completed') || message.includes('available')) {
-    return apiError(c, 422, message, 'INVALID_STATE');
-  }
-  return apiError(c, 422, message, 'INVALID_EVALUATION');
-}
-
-export function evaluationHistory(
-  database: JobDatabase,
-  id: number,
-  target: 'review' | 'finding',
-  fingerprint?: string,
-) {
-  const all = database.getEvaluationHistory(id, target, fingerprint);
-  const truncated = all.length > historyLimit;
-  const history = all
-    .slice(-historyLimit)
-    .reverse()
-    .map(mapEvaluation)
-    .filter((value): value is Record<string, unknown> => value !== null);
-  const latest = all.at(-1);
-  const current = latest?.action === 'set' ? mapEvaluation(latest) : null;
-  return evaluationHistorySchema.parse({ current, history, truncated });
 }
 
 export function detailResponse(c: Context, database: JobDatabase, id: number) {
@@ -229,9 +121,14 @@ export function detailResponse(c: Context, database: JobDatabase, id: number) {
   const artifact = database.getReviewArtifact(id);
   const lifecycle = artifact?.result;
   const known = new Map(
-    database
-      .getReviewFindings(job.repository, job.pullRequestNumber)
-      .map((finding) => [finding.fingerprint, finding]),
+    lifecycle?.findings.length
+      ? database.analytics
+          .observationsForPR(job.repository, job.pullRequestNumber)
+          .map(
+            (finding) =>
+              [finding.fingerprint, finding.state === 'pending' ? 'open' : finding.state] as const,
+          )
+      : [],
   );
   const threadStatuses = new Map(
     database
@@ -250,9 +147,11 @@ export function detailResponse(c: Context, database: JobDatabase, id: number) {
         explanation: finding.explanation,
         suggested_action: finding.suggested_action,
         evidence: finding.evidence,
+        check_ids: finding.check_ids,
+        code_path: finding.code_path,
         file: finding.file,
         line: finding.line,
-        state: known.get(fingerprint)?.state.toLowerCase() ?? null,
+        state: known.get(fingerprint) ?? null,
         thread_resolution:
           threadStatus === undefined
             ? null
@@ -262,7 +161,6 @@ export function detailResponse(c: Context, database: JobDatabase, id: number) {
                 resolved_head_sha: threadStatus.resolvedHeadSha ?? null,
                 last_error: threadStatus.lastError ?? null,
               },
-        evaluation: database.getCurrentEvaluation(id, 'finding', fingerprint)?.verdict ?? null,
       };
     }) ?? [];
   const response = reviewDetailSchema.parse({
@@ -276,6 +174,7 @@ export function detailResponse(c: Context, database: JobDatabase, id: number) {
     action: job.action,
     status: mapStatus(job.state),
     attempt: job.attempt ?? null,
+    attempts: database.analytics.attempts(id),
     model: job.model ?? null,
     reasoning: job.reasoning ?? null,
     prompt_version: job.promptVersion ?? null,
@@ -302,7 +201,6 @@ export function detailResponse(c: Context, database: JobDatabase, id: number) {
       limitations: lifecycle?.limitations ?? [],
       tests_run: lifecycle?.tests_run ?? [],
     },
-    review_evaluation: mapEvaluation(database.getCurrentEvaluation(id, 'review')),
   });
   return json(c, response);
 }

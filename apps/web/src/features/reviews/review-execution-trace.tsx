@@ -291,9 +291,11 @@ function eventTitle(event: ReviewExecutionEvent, t: Translator): string {
 }
 
 function visibleEvent(event: ReviewExecutionEvent): boolean {
+  if (event.type === 'command_completed') {
+    return event.status !== 'event_omitted';
+  }
   return [
     'sandbox_environment',
-    'command_completed',
     'agent_message',
     'file_change',
     'tool_activity',

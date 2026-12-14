@@ -198,7 +198,6 @@ describe('ReviewWorker publication cancellation', () => {
       review: (input: { signal: AbortSignal }) => {
         void input;
         return {
-          path: join(directory, 'review-result.json'),
           result: { findings: [], limitations: [], summary: 'No defects', tests_run: [] },
           reviewMode: 'full' as const,
           reviewableLines: new Map(),

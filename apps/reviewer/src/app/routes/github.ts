@@ -1,4 +1,5 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
+import type { Context } from 'hono';
 import type { CredentialStore } from '../../github/credentials.js';
 import type { JobDatabase } from '../../jobs/database.js';
 import type { ServerConfig } from '../config.js';
@@ -111,12 +112,24 @@ export function registerGitHubRoutes(
     }
   });
 
+  function registrationConflict(c: Context) {
+    const status = credentials.registrationStatus();
+    if (status === 'incomplete') {
+      return c.html('<h1>Restore the missing GitHub App credentials before continuing.</h1>', 409);
+    }
+    if (status === 'registered') {
+      return c.html('<h1>GitHub App is already registered</h1>', 409);
+    }
+    return undefined;
+  }
+
   app.get('/setup/github', (c) => {
     if (new URL(c.req.url).search !== '') {
       return c.notFound();
     }
-    if (credentials.exists()) {
-      return c.html('<h1>GitHub App is already registered</h1>', 409);
+    const conflict = registrationConflict(c);
+    if (conflict) {
+      return conflict;
     }
     return c.html(
       `<!doctype html><html><body><h1>Register ${escapeAttribute(config.githubAppName)}</h1><form method="post" action="https://github.com/settings/apps/new?state=${registration.state}"><input type="hidden" name="manifest" value="${escapeAttribute(registration.manifest)}"><button type="submit">Create GitHub App</button></form></body></html>`,
@@ -127,8 +140,9 @@ export function registerGitHubRoutes(
     if (!new URL(c.req.url).search) {
       return c.notFound();
     }
-    if (credentials.exists()) {
-      return c.html('<h1>GitHub App is already registered</h1>', 409);
+    const conflict = registrationConflict(c);
+    if (conflict) {
+      return conflict;
     }
     const code = c.req.query('code');
     const state = c.req.query('state');
@@ -136,6 +150,10 @@ export function registerGitHubRoutes(
       return c.html('<h1>Invalid GitHub manifest callback</h1>', 400);
     }
     const converted = await convertGitHubManifestCode(code);
+    const concurrentRegistration = registrationConflict(c);
+    if (concurrentRegistration) {
+      return concurrentRegistration;
+    }
     credentials.write(converted);
     return c.html(
       `<h1>GitHub App registered</h1><p>Credentials were stored locally.</p><p><a href="https://github.com/apps/${encodeURIComponent(converted.slug)}/installations/new">Install the GitHub App</a></p>`,

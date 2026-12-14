@@ -1,4 +1,20 @@
-const returnKeys = ['query', 'status', 'evaluation', 'page', 'fixture'] as const;
+const returnKeys = [
+  'query',
+  'status',
+  'page',
+  'view',
+  'repo',
+  'model',
+  'days',
+  'end',
+  'tz',
+  'day',
+  'filter',
+  'sort',
+  'panel',
+  'run',
+  'q',
+] as const;
 
 type SearchRecord = Record<string, string | string[] | undefined>;
 type SearchGetter = { get(key: string): string | null };

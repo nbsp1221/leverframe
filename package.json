@@ -2,7 +2,7 @@
   "name": "leverframe",
   "version": "0.0.0",
   "private": true,
-  "description": "A local-first control plane for running AI work loops to verified completion",
+  "description": "Self-hosted GitHub PR reviews with Codex in disposable Docker Sandboxes",
   "license": "MIT",
   "author": "nbsp1221",
   "type": "module",

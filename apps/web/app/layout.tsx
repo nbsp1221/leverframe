@@ -4,12 +4,12 @@ import { getLocale } from 'next-intl/server';
 import { ThemeProvider } from '../src/components/theme-provider';
 
 export const metadata: Metadata = {
-  metadataBase: new URL('https://leverframe.retn0.dev'),
+  metadataBase: new URL(process.env.APP_UI_BASE_URL ?? 'http://127.0.0.1:6572'),
   title: {
     default: 'Leverframe',
     template: '%s · Leverframe',
   },
-  description: 'A local-first control plane for running AI work loops to verified completion',
+  description: 'Self-hosted GitHub PR reviews with Codex in disposable Docker Sandboxes',
   applicationName: 'Leverframe',
   alternates: { canonical: '/' },
   manifest: '/site.webmanifest',
@@ -24,21 +24,21 @@ export const metadata: Metadata = {
     type: 'website',
     url: '/',
     siteName: 'Leverframe',
-    title: 'Leverframe — Frame the work. Let the system carry the loop.',
-    description: 'A local-first control plane for running AI work loops to verified completion',
+    title: 'Leverframe — Self-hosted GitHub PR reviews',
+    description: 'Self-hosted GitHub PR reviews with Codex in disposable Docker Sandboxes',
     images: [
       {
         url: '/brand/og-image.png',
         width: 1200,
         height: 630,
-        alt: 'Leverframe — Frame the work. Let the system carry the loop.',
+        alt: 'Leverframe — Self-hosted GitHub PR reviews',
       },
     ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Leverframe — Frame the work. Let the system carry the loop.',
-    description: 'A local-first control plane for running AI work loops to verified completion',
+    title: 'Leverframe — Self-hosted GitHub PR reviews',
+    description: 'Self-hosted GitHub PR reviews with Codex in disposable Docker Sandboxes',
     images: ['/brand/og-image.png'],
   },
 };

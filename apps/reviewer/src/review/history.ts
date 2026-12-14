@@ -1,120 +1,105 @@
-import { readFileSync } from 'node:fs';
-import { runProcess } from '../system/process.js';
-import { type ReviewResult, findingFingerprint, reviewResultSchema } from './result.js';
+import type { AnalyticsRun, ObservedFinding } from '@repo/contracts';
+import { type ReviewResult, findingFingerprint } from './result.js';
 
-export function loadPreviousResults(paths: string[] | undefined): ReviewResult | undefined {
-  if (paths === undefined || paths.length === 0) {
-    return undefined;
-  }
+export type ObservationJob = Pick<
+  AnalyticsRun,
+  'repository' | 'pull_request_number' | 'published_review_id' | 'id' | 'head_sha' | 'started_at'
+> & { state: string };
 
-  const findings = new Map<string, ReviewResult['findings'][number]>();
-  let newestArtifactLoaded = false;
-  for (const [index, path] of paths.entries()) {
-    try {
-      const result = reviewResultSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
-      if (index === 0) {
-        newestArtifactLoaded = true;
-      }
-      for (const finding of result.findings) {
-        const key = findingFingerprint(finding);
-        if (!findings.has(key)) {
-          findings.set(key, finding);
+export type PreviousFindings = Pick<ReviewResult, 'findings' | 'finding_updates'>;
+
+export interface PreviousReview {
+  headSha: string;
+  result: PreviousFindings;
+}
+
+// Replay confirmed publications and successful follow-ups in execution order.
+// A follow-up with no new findings has no GitHub review ID.
+export class FindingHistory {
+  readonly #items = new Map<
+    string,
+    { observation: ObservedFinding; finding: ReviewResult['findings'][number] }
+  >();
+
+  observe(job: ObservationJob, result: ReviewResult, until?: string) {
+    const { repository, pull_request_number, id, head_sha: sha } = job;
+
+    const key = (fingerprint: string) => `${repository}#${pull_request_number}:${fingerprint}`;
+
+    if (job.state === 'DONE') {
+      for (const update of result.finding_updates ?? []) {
+        const known = this.#items.get(key(update.fingerprint));
+        if (known) {
+          known.observation.state = update.status;
+          known.observation.latest = { id, sha, evidence: update.evidence };
         }
       }
-    } catch (error) {
-      console.warn(`could not load previous review result ${path}:`, error);
     }
-  }
-
-  if (!newestArtifactLoaded) {
-    return undefined;
-  }
-  return {
-    findings: [...findings.values()],
-    limitations: [],
-    summary: 'Previously reported findings',
-    tests_run: [],
-  };
-}
-
-export function mergePreviousResults(
-  results: readonly ReviewResult[] | undefined,
-): ReviewResult | undefined {
-  if (results === undefined || results.length === 0) {
-    return undefined;
-  }
-  const findings = new Map<string, ReviewResult['findings'][number]>();
-  for (const result of results) {
+    if (job.published_review_id === null) {
+      return;
+    }
     for (const finding of result.findings) {
-      const key = findingFingerprint(finding);
-      if (!findings.has(key)) {
-        findings.set(key, finding);
+      const fingerprint = findingFingerprint(finding);
+      const known = this.#items.get(key(fingerprint));
+      const point = { id, sha, evidence: finding.evidence };
+      if (!known && (until === undefined || job.started_at < until)) {
+        const { severity, title, file, line } = finding;
+        this.#items.set(key(fingerprint), {
+          finding,
+          observation: {
+            repository,
+            pull_request_number,
+            fingerprint,
+            severity,
+            title,
+            file,
+            line,
+            first: point,
+            latest: null,
+            state: 'pending',
+          },
+        });
+      } else if (known && known.observation.first.id !== id && job.state === 'DONE') {
+        known.finding = finding;
+        known.observation.severity = finding.severity;
+        known.observation.state = 'still_present';
+        known.observation.latest = point;
       }
     }
   }
-  return {
-    findings: [...findings.values()],
-    limitations: [],
-    summary: 'Previously reported findings',
-    tests_run: [],
-  };
+
+  observations() {
+    return [...this.#items.values()].map((item) => item.observation);
+  }
+
+  previousFindings(): PreviousFindings {
+    const findings: ReviewResult['findings'] = [];
+    const updates: NonNullable<ReviewResult['finding_updates']> = [];
+    for (const { finding, observation } of this.#items.values()) {
+      findings.push(finding);
+      if (observation.latest && observation.state !== 'pending') {
+        updates.push({
+          fingerprint: observation.fingerprint,
+          status: observation.state,
+          evidence: observation.latest.evidence,
+        });
+      }
+    }
+    return { findings, finding_updates: updates };
+  }
 }
 
-export interface ReviewContext {
-  previousResult: ReviewResult | undefined;
-  reviewBaseSha: string;
-  reviewMode: 'full' | 'incremental';
-}
-
-/**
- * A completed row is not enough to establish incremental-review history: the
- * result artifact must parse successfully before its head can be used as the
- * incremental boundary.
- */
 export function selectReviewContext(input: {
   baseSha: string;
   forceFull?: boolean;
-  previousReview?: { headSha: string; resultPaths: string[]; results?: ReviewResult[] };
-}): ReviewContext {
-  if (input.forceFull === true || input.previousReview === undefined) {
-    return {
-      previousResult: undefined,
-      reviewBaseSha: input.baseSha,
-      reviewMode: 'full',
-    };
+  previousReview?: PreviousReview;
+}) {
+  if (!input.previousReview || input.forceFull) {
+    return { previousResult: undefined, reviewBaseSha: input.baseSha, reviewMode: 'full' as const };
   }
-
-  const previousResult =
-    mergePreviousResults(input.previousReview.results) ??
-    loadPreviousResults(input.previousReview.resultPaths);
-  if (previousResult === undefined) {
-    console.warn(
-      `previous review artifacts for ${input.previousReview.headSha} could not be loaded; using full review at ${input.baseSha}`,
-    );
-    return {
-      previousResult: undefined,
-      reviewBaseSha: input.baseSha,
-      reviewMode: 'full',
-    };
-  }
-
   return {
-    previousResult,
+    previousResult: input.previousReview.result,
     reviewBaseSha: input.previousReview.headSha,
-    reviewMode: 'incremental',
+    reviewMode: 'incremental' as const,
   };
-}
-
-export async function isAncestor(
-  workspace: string,
-  ancestor: string,
-  descendant: string,
-  signal: AbortSignal,
-): Promise<boolean> {
-  return runProcess('git', ['merge-base', '--is-ancestor', ancestor, descendant], {
-    cwd: workspace,
-    signal,
-  })
-    .then(() => true)
-    .catch(() => false);
 }

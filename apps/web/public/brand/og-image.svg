@@ -14,8 +14,8 @@
   <text x="352" y="230" fill="#fff" font-family="Arial,Helvetica,sans-serif"
         font-size="82" font-weight="700" letter-spacing="-4">Leverframe</text>
   <text x="357" y="304" fill="#BFDBFE" font-family="Arial,Helvetica,sans-serif"
-        font-size="33">Frame the work. Let the system carry the loop.</text>
+        font-size="33">Self-hosted GitHub PR reviews</text>
   <line x1="357" y1="354" x2="1065" y2="354" stroke="#334155" stroke-width="2"/>
   <text x="357" y="409" fill="#CBD5E1" font-family="Arial,Helvetica,sans-serif"
-        font-size="24">Isolated execution · verification · retry · approval · history</text>
+        font-size="24">Codex · Docker Sandboxes · Inline findings</text>
 </svg>

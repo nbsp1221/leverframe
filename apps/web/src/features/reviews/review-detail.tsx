@@ -1,4 +1,4 @@
-import type { EvaluationsResponse, ReviewDetail } from '@repo/contracts';
+import type { ReviewDetail } from '@repo/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@repo/ui/components/alert';
 import { Badge } from '@repo/ui/components/badge';
 import { Button } from '@repo/ui/components/button';
@@ -10,9 +10,9 @@ import {
 import { ArrowLeftIcon, ChevronDownIcon, ExternalLinkIcon } from 'lucide-react';
 import { getTranslations } from 'next-intl/server';
 import { Link } from '../../i18n/navigation';
+import { Attempts } from './analytics/panel';
 import { CopyShaButton } from './copy-sha';
 import { FindingContext } from './finding-context';
-import { ReviewEvaluationPanel } from './review-evaluation';
 import { ReviewExecutionTrace } from './review-execution-trace';
 import { RelativeTime } from './review-list-columns';
 import { ReviewLiveActivity } from './review-live-activity';
@@ -24,13 +24,12 @@ type Translator = (key: string, values?: Record<string, string | number>) => str
 export async function ReviewDetailPage({
   detail,
   returnQuery = '',
-  evaluations = null,
 }: {
   detail: ReviewDetail;
   returnQuery?: string | undefined;
-  evaluations?: EvaluationsResponse | null;
 }) {
   const t = await getTranslations('reviewDetail');
+  const stats = await getTranslations('analytics');
   const githubUrl = `https://github.com/${detail.repository}/pull/${detail.pull_request_number}`;
   const completed = detail.status === 'completed';
 
@@ -65,7 +64,7 @@ export async function ReviewDetailPage({
       </header>
 
       <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_19rem]">
-        <main className="min-w-0 space-y-5">
+        <div className="min-w-0 space-y-5">
           <StatusOverview detail={detail} t={t} returnQuery={returnQuery} />
 
           {detail.status === 'queued' ? (
@@ -91,9 +90,7 @@ export async function ReviewDetailPage({
           {completed ? (
             detail.artifact.available ? (
               <>
-                {detail.artifact.findings.length ? (
-                  <FindingsSurface detail={detail} evaluations={evaluations} t={t} />
-                ) : null}
+                {detail.artifact.findings.length ? <FindingsSurface detail={detail} t={t} /> : null}
                 <VerificationSurface detail={detail} t={t} />
               </>
             ) : (
@@ -107,33 +104,17 @@ export async function ReviewDetailPage({
           ) : null}
 
           <TechnicalDetails detail={detail} t={t} />
-        </main>
+        </div>
 
         <aside
           className="min-w-0 space-y-5 xl:sticky xl:top-20 xl:self-start"
-          aria-label={completed ? t('evaluation') : t('runInfoTitle')}
+          aria-label={t('runInfoTitle')}
         >
-          {completed ? (
-            <section className="rounded-2xl border border-border/75 bg-surface p-5 shadow-sm shadow-foreground/[0.025]">
-              <h2 className="text-lg font-bold tracking-[-0.025em]">{t('reviewHelpfulTitle')}</h2>
-              <p className="mt-1.5 text-sm leading-5 text-muted-foreground">
-                {t('reviewHelpfulDescription')}
-              </p>
-              <ReviewEvaluationPanel
-                reviewId={detail.id}
-                target="review"
-                current={evaluations ? evaluations.review.current : detail.review_evaluation}
-                history={
-                  evaluations?.review.history ??
-                  (detail.review_evaluation ? [detail.review_evaluation] : [])
-                }
-                disabled={!detail.artifact.available || evaluations === null}
-                disabledReason={!detail.artifact.available ? 'artifact' : 'evaluations'}
-                presentation="rail"
-              />
-            </section>
-          ) : null}
           <RunInfo detail={detail} t={t} />
+          <section className="space-y-3 rounded-2xl border bg-surface p-5">
+            <h2 className="font-semibold">{stats('processed')}</h2>
+            <Attempts attempts={detail.attempts ?? []} />
+          </section>
         </aside>
       </div>
     </ReviewPageFrame>
@@ -245,15 +226,7 @@ function StatusOverview({
   );
 }
 
-function FindingsSurface({
-  detail,
-  evaluations,
-  t,
-}: {
-  detail: ReviewDetail;
-  evaluations: EvaluationsResponse | null;
-  t: Translator;
-}) {
+function FindingsSurface({ detail, t }: { detail: ReviewDetail; t: Translator }) {
   const findings = sortFindings(detail.artifact.findings);
   return (
     <section className="overflow-hidden rounded-2xl border border-border/75 bg-surface shadow-sm shadow-foreground/[0.025]">
@@ -269,7 +242,6 @@ function FindingsSurface({
               index={index + 1}
               finding={finding}
               detail={detail}
-              evaluations={evaluations}
               t={t}
             />
           ))
@@ -287,13 +259,11 @@ function FindingRow({
   index,
   finding,
   detail,
-  evaluations,
   t,
 }: {
   index: number;
   finding: Finding;
   detail: ReviewDetail;
-  evaluations: EvaluationsResponse | null;
   t: Translator;
 }) {
   return (
@@ -316,17 +286,6 @@ function FindingRow({
       </div>
       <div className="mt-3 ml-10 flex flex-wrap items-start gap-x-2 gap-y-2">
         <EvidenceDisclosure finding={finding} detail={detail} t={t} />
-        <ReviewEvaluationPanel
-          reviewId={detail.id}
-          target="finding"
-          fingerprint={finding.fingerprint}
-          current={evaluations?.findings[finding.fingerprint]?.current ?? null}
-          fallbackVerdict={evaluations === null ? finding.evaluation : null}
-          history={evaluations?.findings[finding.fingerprint]?.history ?? []}
-          disabled={evaluations === null}
-          disabledReason="evaluations"
-          presentation="inline"
-        />
       </div>
       {finding.state && finding.state !== 'open' ? (
         <p className="mt-2 ml-10 text-xs text-muted-foreground">{t(finding.state)}</p>
@@ -344,6 +303,9 @@ function EvidenceDisclosure({
   detail: ReviewDetail;
   t: Translator;
 }) {
+  const checks = detail.artifact.tests_run.filter(
+    (check) => check.execution && check.id && finding.check_ids?.includes(check.id),
+  );
   return (
     <Collapsible className="contents">
       <CollapsibleTrigger className="order-1 inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-link transition-colors hover:bg-muted hover:text-link">
@@ -352,13 +314,32 @@ function EvidenceDisclosure({
       </CollapsibleTrigger>
       <CollapsibleContent className="order-2 mt-1 w-full basis-full">
         <div className="max-w-5xl rounded-xl border border-border/70 bg-surface-subtle p-4 text-sm leading-6 sm:p-5">
+          {finding.code_path && !checks.length ? (
+            <p className="mb-1.5 text-xs font-semibold text-muted-foreground">{t('codePath')}</p>
+          ) : null}
           <p className="max-w-4xl whitespace-pre-wrap break-words">{finding.evidence}</p>
+          {checks.length ? (
+            <ul className="mt-3 space-y-2">
+              {checks.map((check) => (
+                <li key={check.id} className="rounded-lg border bg-background px-3 py-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold">{t(`check_${check.revision}`)}</span>
+                    <Badge variant="outline">{t(check.status)}</Badge>
+                  </div>
+                  <p className="mt-1 break-words">{check.evidence}</p>
+                  <code className="block break-all text-xs text-muted-foreground">
+                    {check.command}
+                  </code>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           <div className="mt-4 max-w-4xl border-t border-border/70 pt-4">
             <p className="text-xs font-semibold text-muted-foreground">{t('suggestedAction')}</p>
             <p className="mt-1.5 whitespace-pre-wrap break-words">{finding.suggested_action}</p>
           </div>
           <div className="mt-4 border-t border-border/70 pt-4">
-            <FindingContext reviewId={detail.id} fingerprint={finding.fingerprint} embedded />
+            <FindingContext reviewId={detail.id} fingerprint={finding.fingerprint} />
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-4">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -464,9 +445,10 @@ function VerificationDetails({ detail, t }: { detail: ReviewDetail; t: Translato
             <p className="font-semibold">{t('testsRun')}</p>
             <div className="mt-2 divide-y divide-border/70 border-y border-border/70">
               {detail.artifact.tests_run.map((test) => (
-                <Collapsible key={test.command}>
+                <Collapsible key={test.id ?? test.command}>
                   <CollapsibleTrigger className="flex w-full min-w-0 items-center justify-between gap-3 py-3 text-left">
                     <span className="min-w-0 truncate">
+                      {test.revision ? `${t(`check_${test.revision}`)} · ` : ''}
                       <code>{test.command}</code> · {t(test.status)}
                     </span>
                     <ChevronDownIcon className="size-4 shrink-0" aria-hidden="true" />

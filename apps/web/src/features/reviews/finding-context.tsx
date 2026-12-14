@@ -6,31 +6,12 @@ import { Badge } from '@repo/ui/components/badge';
 import { Button } from '@repo/ui/components/button';
 import { Skeleton } from '@repo/ui/components/skeleton';
 import { useTranslations } from 'next-intl';
-import { createContext, use, useState } from 'react';
+import { useState } from 'react';
 
-export type ContextTransport = typeof fetch;
+type Props = { reviewId: number; fingerprint: string };
 
-const ContextTransportContext = createContext<ContextTransport>(fetch);
-
-export function useContextTransport() {
-  return use(ContextTransportContext);
-}
-
-export function ContextTransportProvider({
-  transport,
-  children,
-}: {
-  transport: ContextTransport;
-  children: React.ReactNode;
-}) {
-  return <ContextTransportContext value={transport}>{children}</ContextTransportContext>;
-}
-
-type Props = { reviewId: number; fingerprint: string; embedded?: boolean };
-
-export function FindingContext({ reviewId, fingerprint, embedded = false }: Props) {
+export function FindingContext({ reviewId, fingerprint }: Props) {
   const t = useTranslations('reviewDetail');
-  const transport = useContextTransport();
   const [state, setState] = useState<'idle' | 'loading' | 'available' | 'unavailable' | 'error'>(
     'idle',
   );
@@ -41,10 +22,9 @@ export function FindingContext({ reviewId, fingerprint, embedded = false }: Prop
   async function load() {
     setState('loading');
     try {
-      const response = await transport(
-        `/api/v1/reviews/${reviewId}/findings/${fingerprint}/context`,
-        { cache: 'no-store' },
-      );
+      const response = await fetch(`/api/v1/reviews/${reviewId}/findings/${fingerprint}/context`, {
+        cache: 'no-store',
+      });
       if (!response.ok) {
         setState('error');
         return;
@@ -62,13 +42,7 @@ export function FindingContext({ reviewId, fingerprint, embedded = false }: Prop
   }
 
   return (
-    <section
-      className={
-        embedded
-          ? 'flex flex-col gap-3'
-          : 'flex flex-col gap-3 rounded-xl border border-border/70 bg-surface p-4'
-      }
-    >
+    <section className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-medium">{t('codeContext')}</p>
         {state === 'idle' || state === 'error' ? (

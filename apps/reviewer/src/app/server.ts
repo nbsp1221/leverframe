@@ -13,9 +13,6 @@ import type { CredentialStore } from '../github/credentials.js';
 import type { JobDatabase } from '../jobs/database.js';
 import { ExecutionTraceStore } from '../execution/trace.js';
 import type { ServerConfig } from './config.js';
-import { registerConnectorRoutes } from './routes/connectors.js';
-import { registerDecisionRoutes } from './routes/decisions.js';
-import { registerDevelopmentRoutes } from './routes/development.js';
 import { registerGitHubRoutes } from './routes/github.js';
 import { registerReviewExecutionRoutes } from './routes/review-execution.js';
 import { registerReviewSettingsRoutes } from './routes/review-settings.js';
@@ -60,11 +57,8 @@ function createApi(
       if (result.success) {
         return;
       }
-      const invalidVerdict = result.error.issues.some((issue) => issue.path.at(-1) === 'verdict');
       let code = 'INVALID_REQUEST';
-      if (invalidVerdict) {
-        code = 'INVALID_VERDICT';
-      } else if (result.target === 'query') {
+      if (result.target === 'query') {
         code = 'INVALID_QUERY';
       } else if (result.target === 'param') {
         code = c.req.path.includes('/findings/') ? 'INVALID_TARGET' : 'INVALID_ID';
@@ -103,16 +97,9 @@ function createApi(
   };
 
   registerGitHubRoutes(app, config, database, credentials, hooks, observed);
-  registerDevelopmentRoutes(app, database, hooks);
-  registerDecisionRoutes(app, hooks.decisions, hooks.decisionRegistration);
-  registerConnectorRoutes(
-    app,
-    config.uiBaseUrl,
-    hooks.connectors,
-    hooks.decisions,
-    hooks.decisionRegistration,
-  );
-  registerReviewRoutes(app, database, hooks, observations, recordRead);
+  registerReviewRoutes(app, database, hooks, observations, recordRead, () => ({
+    github_registration: credentials.registrationStatus(),
+  }));
   registerReviewSettingsRoutes(
     app,
     database.reviewSettings,
@@ -130,8 +117,7 @@ function createApi(
     info: {
       title: 'Leverframe Review API',
       version: '1.0.0',
-      description:
-        'Private review observation and evaluation API shared by Leverframe web and external tools on the same trusted network. External agents must obtain human approval before evaluation writes; Leverframe does not run or verify that approval workflow. Before writing, read the current evaluation revision and send its ID as expected_previous_id. After a lost response, read evaluation history to discover whether the write succeeded instead of blindly retrying it.',
+      description: 'Private review API for the dashboard and trusted local tools.',
     },
     servers: [{ url: '/', description: 'Same-origin private Leverframe deployment' }],
   });

@@ -35,7 +35,7 @@ describe('manual review commands', () => {
     expect(
       parseManualCommand('@leverframe review --model expensive', 'leverframe'),
     ).toBeUndefined();
-    expect(parseManualCommand('/retn0 review', 'leverframe')).toBeUndefined();
+    expect(parseManualCommand('/other-bot review', 'leverframe')).toBeUndefined();
   });
 
   it('normalizes human pull request comments and ignores bots and issues', () => {

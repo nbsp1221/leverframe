@@ -1,12 +1,12 @@
 import {
+  type ReviewAnalytics,
   type ReviewListResponse,
-  type ReviewMetricsResponse,
   type StatusResponse,
+  reviewAnalyticsSchema,
   reviewListResponseSchema,
-  reviewMetricsResponseSchema,
   statusResponseSchema,
 } from '@repo/contracts';
-import { reviewEvaluationValues, reviewStatusValues } from './review-query';
+import { reviewStatusValues } from './review-query';
 
 export type ReviewDataError =
   | { kind: 'missing-config' }
@@ -16,13 +16,6 @@ export type ReviewDataError =
   | { kind: 'schema-error' };
 
 export type ReviewDataResult<T> = { kind: 'ok'; data: T } | ReviewDataError;
-
-export type ReviewDataSource = {
-  reviews: ReviewDataResult<ReviewListResponse>;
-  status: ReviewDataResult<StatusResponse>;
-  metrics: ReviewDataResult<ReviewMetricsResponse>;
-  needsEvaluation: ReviewDataResult<ReviewListResponse>;
-};
 
 export function toReviewerQuery(search: URLSearchParams): URLSearchParams {
   const query = new URLSearchParams();
@@ -37,14 +30,6 @@ export function toReviewerQuery(search: URLSearchParams): URLSearchParams {
     status !== 'all'
   ) {
     query.set('status', status);
-  }
-  const evaluation = search.get('evaluation');
-  if (
-    evaluation &&
-    reviewEvaluationValues.includes(evaluation as (typeof reviewEvaluationValues)[number]) &&
-    evaluation !== 'all'
-  ) {
-    query.set('evaluation', evaluation);
   }
   const page = Number(search.get('page'));
   if (Number.isSafeInteger(page) && page > 0) {
@@ -74,6 +59,18 @@ async function fetchReviews(
   }
 }
 
+function reviewerBase(): ReviewDataResult<URL> {
+  const configuredBase = process.env.REVIEWER_INTERNAL_URL;
+  if (!configuredBase) {
+    return { kind: 'missing-config' };
+  }
+  const base = URL.parse(`${configuredBase.replace(/\/+$/, '')}/`);
+  if (!base || !['http:', 'https:'].includes(base.protocol)) {
+    return { kind: 'config-error' };
+  }
+  return { kind: 'ok', data: base };
+}
+
 async function fetchStatus(base: URL): Promise<ReviewDataResult<StatusResponse>> {
   try {
     const response = await fetch(new URL('api/v1/status', base), { cache: 'no-store' });
@@ -87,56 +84,32 @@ async function fetchStatus(base: URL): Promise<ReviewDataResult<StatusResponse>>
   }
 }
 
-async function fetchMetrics(base: URL): Promise<ReviewDataResult<ReviewMetricsResponse>> {
-  try {
-    const response = await fetch(new URL('api/v1/reviews/metrics', base), { cache: 'no-store' });
-    if (!response.ok) {
-      return { kind: 'http-error', status: response.status };
-    }
-    const parsed = reviewMetricsResponseSchema.safeParse(await response.json());
-    return parsed.success ? { kind: 'ok', data: parsed.data } : { kind: 'schema-error' };
-  } catch {
-    return { kind: 'network-error' };
+export async function getAnalytics(window: ReviewAnalytics['window']) {
+  const reviewer = reviewerBase();
+  if (reviewer.kind !== 'ok') {
+    return { data: null, status: null };
   }
+  const base = reviewer.data;
+
+  async function load() {
+    try {
+      const url = new URL('api/v1/reviews/analytics', base);
+      url.search = new URLSearchParams(window).toString();
+      const response = await fetch(url, { cache: 'no-store' });
+      if (!response.ok) {
+        return null;
+      }
+      return reviewAnalyticsSchema.parse(await response.json());
+    } catch {
+      return null;
+    }
+  }
+
+  const [data, status] = await Promise.all([load(), fetchStatus(base)]);
+  return { data, status: status.kind === 'ok' ? status.data : null };
 }
 
-export async function getReviewData(search: URLSearchParams): Promise<ReviewDataSource> {
-  const configuredBase = process.env.REVIEWER_INTERNAL_URL;
-  if (!configuredBase) {
-    const missingConfig: ReviewDataError = { kind: 'missing-config' };
-    return {
-      reviews: missingConfig,
-      status: missingConfig,
-      metrics: missingConfig,
-      needsEvaluation: missingConfig,
-    };
-  }
-  let base: URL;
-  try {
-    base = new URL(`${configuredBase.replace(/\/+$/, '')}/`);
-    if (!['http:', 'https:'].includes(base.protocol)) {
-      throw new Error('reviewer URL must use http or https');
-    }
-  } catch {
-    const configError: ReviewDataError = { kind: 'config-error' };
-    return {
-      reviews: configError,
-      status: configError,
-      metrics: configError,
-      needsEvaluation: configError,
-    };
-  }
-  const currentQuery = toReviewerQuery(search);
-  const needsEvaluationQuery = new URLSearchParams({
-    evaluation: 'needs_evaluation',
-    page: '1',
-    page_size: '20',
-  });
-  const [reviews, status, metrics, needsEvaluation] = await Promise.all([
-    fetchReviews(base, currentQuery),
-    fetchStatus(base),
-    fetchMetrics(base),
-    fetchReviews(base, needsEvaluationQuery),
-  ]);
-  return { reviews, status, metrics, needsEvaluation };
+export async function getArchive(params: URLSearchParams) {
+  const base = reviewerBase();
+  return base.kind === 'ok' ? fetchReviews(base.data, toReviewerQuery(params)) : base;
 }

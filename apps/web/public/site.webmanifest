@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Leverframe",
   "short_name": "Leverframe",
-  "description": "A local-first control plane for running AI work loops to verified completion",
+  "description": "Self-hosted GitHub PR reviews with Codex in disposable Docker Sandboxes",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

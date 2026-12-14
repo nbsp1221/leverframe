@@ -16,12 +16,7 @@ type TableFeatures = ReturnType<typeof tableFeatures>;
 
 const columnHelper = createColumnHelper<TableFeatures, ReviewListItem>();
 
-export function createReviewColumns(
-  t: Translation,
-  common: Translation,
-  detailScenario?: string,
-  returnQuery?: string,
-) {
+export function createReviewColumns(t: Translation, common: Translation, returnQuery?: string) {
   return [
     columnHelper.display({
       id: 'repository',
@@ -31,7 +26,7 @@ export function createReviewColumns(
         const item = row.original;
         return (
           <Link
-            href={`/reviews/${item.id}${returnQuery ? `?${returnQuery}` : detailScenario ? `?fixture=${detailScenario}` : ''}`}
+            href={`/reviews/${item.id}${returnQuery ? `?${returnQuery}` : ''}`}
             className="group block min-w-0 py-0.5"
             onClick={(event) => event.stopPropagation()}
           >
@@ -56,12 +51,6 @@ export function createReviewColumns(
       header: () => t('issues'),
       // oxlint-disable-next-line react/no-unstable-nested-components
       cell: ({ row }) => <FindingSummary item={row.original} t={t} />,
-    }),
-    columnHelper.display({
-      id: 'evaluation',
-      header: () => t('evaluation'),
-      // oxlint-disable-next-line react/no-unstable-nested-components
-      cell: ({ row }) => <EvaluationSummary item={row.original} t={t} />,
     }),
     columnHelper.display({
       id: 'duration',
@@ -110,9 +99,6 @@ export function columnClass(id: string) {
   if (id === 'findings') {
     return 'w-[11%]';
   }
-  if (id === 'evaluation') {
-    return 'w-[18%]';
-  }
   if (id === 'duration') {
     return 'w-[11%]';
   }
@@ -152,34 +138,6 @@ export function FindingSummary({ item, t }: { item: ReviewListItem; t: Translati
       ) : null}
     </div>
   );
-}
-
-export function EvaluationSummary({ item, t }: { item: ReviewListItem; t: Translation }) {
-  if (item.review_evaluation) {
-    return (
-      <div>
-        <span className="text-sm font-medium text-foreground">{t(item.review_evaluation)}</span>
-        {item.total_findings > 0 ? (
-          <span className="mt-0.5 block text-xs text-muted-foreground">
-            {item.evaluated_findings}/{item.total_findings}
-          </span>
-        ) : null}
-      </div>
-    );
-  }
-  if (item.status === 'completed') {
-    return (
-      <div>
-        <span className="text-sm font-medium text-foreground">{t('needsReview')}</span>
-        {item.total_findings > 0 ? (
-          <span className="mt-0.5 block text-xs text-muted-foreground">
-            {item.evaluated_findings}/{item.total_findings}
-          </span>
-        ) : null}
-      </div>
-    );
-  }
-  return <span className="text-sm text-muted-foreground">—</span>;
 }
 
 export function RelativeTime({ value }: { value: string | null }) {

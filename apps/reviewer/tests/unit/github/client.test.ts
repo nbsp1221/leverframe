@@ -7,6 +7,9 @@ import {
 } from '../../../src/github/client.js';
 import { githubRetryDelayMilliseconds } from '../../../src/github/retry.js';
 import { GitHubReviewThreadClient } from '../../../src/github/review-thread-client.js';
+import { reviewPublicationMarker } from '../../../src/identity.js';
+import { findingPublicationMarker } from '../../../src/review/publication.js';
+import { findingFingerprint } from '../../../src/review/result.js';
 
 const githubMocks = vi.hoisted(() => ({
   appRequest: vi.fn(),
@@ -72,6 +75,50 @@ describe('GitHub retry classification', () => {
     expect(githubRetryDelayMilliseconds({ status: 404 }, 0)).toBeUndefined();
     expect(githubRetryDelayMilliseconds({ status: 422 }, 0)).toBeUndefined();
   });
+});
+
+it('recovers existing review and comment IDs without posting a replacement review', async () => {
+  const client = createAppClient();
+  const job = {
+    id: 21,
+    headSha: 'b'.repeat(40),
+    repository: 'example/project',
+    installationId: 42,
+    pullRequestNumber: 1,
+  };
+  const finding = {
+    file: 'a.ts',
+    line: 8,
+    title: 'Missing check',
+    severity: 'high' as const,
+    confidence: 'high' as const,
+    evidence: 'observed',
+    explanation: 'incorrect result',
+    suggested_action: 'check input',
+  };
+  const fingerprint = findingFingerprint(finding);
+  githubMocks.installationRequest
+    .mockResolvedValueOnce({
+      data: [{ id: 12, body: reviewPublicationMarker(job.id, job.headSha) }],
+    })
+    .mockResolvedValueOnce({ data: { head: { sha: job.headSha } } })
+    .mockResolvedValueOnce({ data: [{ body: findingPublicationMarker(job.id, fingerprint) }] });
+  const knownReviewId = await client.findPublishedReviewId(job);
+  expect(knownReviewId).toBe(12);
+  const recovered = await client.publishReview({
+    ...job,
+    jobId: job.id,
+    expectedHeadSha: job.headSha,
+    knownReviewId: knownReviewId!,
+    result: { findings: [finding], summary: 'original', tests_run: [], limitations: [] },
+    signal: new AbortController().signal,
+  });
+  expect(recovered).toEqual({ reviewId: 12, publishedInlineFingerprints: [fingerprint] });
+  expect(githubMocks.installationRequest.mock.calls.map(([route]) => String(route))).toEqual([
+    'GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews',
+    'GET /repos/{owner}/{repo}/pulls/{pull_number}',
+    'GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews/{review_id}/comments',
+  ]);
 });
 
 describe('Check Run start recovery', () => {
@@ -227,110 +274,6 @@ describe('Check Run start recovery', () => {
     ).rejects.toBe(error);
     expect(githubMocks.installationRequest).toHaveBeenCalledOnce();
     expect(console.warn).not.toHaveBeenCalled();
-  });
-});
-
-describe('development repository catalog', () => {
-  it('lists only active installations for the allowed owner and sorts repositories', async () => {
-    githubMocks.appRequest.mockResolvedValueOnce({
-      data: [
-        { account: { id: 7 }, id: 41, suspended_at: null },
-        { account: { id: 8 }, id: 42, suspended_at: null },
-        { account: { id: 7 }, id: 43, suspended_at: '2026-08-30T00:00:00Z' },
-      ],
-    });
-    githubMocks.installationRequest.mockResolvedValueOnce({
-      data: {
-        repositories: [
-          { default_branch: 'main', full_name: 'owner/zeta', id: 2, private: true },
-          { default_branch: 'trunk', full_name: 'owner/alpha', id: 1, private: false },
-        ],
-      },
-    });
-
-    await expect(createAppClient().listRepositories(7)).resolves.toEqual([
-      { defaultBranch: 'trunk', private: false, repository: 'owner/alpha' },
-      { defaultBranch: 'main', private: true, repository: 'owner/zeta' },
-    ]);
-    expect(githubMocks.getInstallationOctokit).toHaveBeenCalledTimes(1);
-    expect(githubMocks.getInstallationOctokit).toHaveBeenCalledWith(41);
-  });
-
-  it('requires an exact active repository installation before resolving checkout facts', async () => {
-    githubMocks.appRequest.mockResolvedValueOnce({
-      data: { account: { id: 7 }, id: 41, suspended_at: null },
-    });
-    githubMocks.installationRequest
-      .mockResolvedValueOnce({
-        data: {
-          clone_url: 'https://github.com/owner/project.git',
-          default_branch: 'main',
-          full_name: 'owner/project',
-          id: 9,
-          owner: { id: 7 },
-        },
-      })
-      .mockResolvedValueOnce({ data: { commit: { sha: 'a'.repeat(40) } } });
-
-    await expect(
-      createAppClient().getRepository({ allowedOwnerId: 7, repository: 'owner/project' }),
-    ).resolves.toEqual({
-      cloneUrl: 'https://github.com/owner/project.git',
-      defaultBranch: 'main',
-      defaultBranchSha: 'a'.repeat(40),
-      installationId: 41,
-      repositoryId: 9,
-    });
-    expect(githubMocks.appRequest).toHaveBeenCalledWith('GET /repos/{owner}/{repo}/installation', {
-      owner: 'owner',
-      repo: 'project',
-    });
-  });
-
-  it('rejects a repository installed for a different owner before requesting repository data', async () => {
-    githubMocks.appRequest.mockResolvedValueOnce({
-      data: { account: { id: 8 }, id: 41, suspended_at: null },
-    });
-
-    await expect(
-      createAppClient().getRepository({ allowedOwnerId: 7, repository: 'owner/project' }),
-    ).rejects.toThrow('not accessible to the GitHub App');
-    expect(githubMocks.getInstallationOctokit).not.toHaveBeenCalled();
-  });
-
-  it('rejects a repository renamed after catalog selection', async () => {
-    githubMocks.appRequest.mockResolvedValueOnce({
-      data: { account: { id: 7 }, id: 41, suspended_at: null },
-    });
-    githubMocks.installationRequest.mockResolvedValueOnce({
-      data: {
-        clone_url: 'https://github.com/owner/renamed.git',
-        default_branch: 'main',
-        full_name: 'owner/renamed',
-        id: 9,
-        owner: { id: 7 },
-      },
-    });
-
-    await expect(
-      createAppClient().resolveRepository({
-        allowedOwnerId: 7,
-        repository: 'owner/project',
-      }),
-    ).resolves.toBeUndefined();
-  });
-
-  it('reports an exact missing installation as inaccessible', async () => {
-    githubMocks.appRequest.mockRejectedValueOnce(
-      Object.assign(new Error('Not Found'), { status: 404 }),
-    );
-
-    await expect(
-      createAppClient().isRepositoryAccessible({
-        allowedOwnerId: 7,
-        repository: 'owner/public-but-not-installed',
-      }),
-    ).resolves.toBe(false);
   });
 });
 

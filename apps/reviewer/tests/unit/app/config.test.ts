@@ -6,7 +6,7 @@ import { loadServerConfig } from '../../../src/app/config.js';
 
 const sandboxTemplate = `leverframe-review-sandbox:sha256-${'a'.repeat(64)}`;
 
-const models = { REVIEW_MODEL: 'review-model', DEVELOPMENT_MODEL: 'development-model' };
+const models = { REVIEW_MODEL: 'review-model' };
 
 describe('server configuration', () => {
   it('derives cohesive state paths from one data directory', () => {
@@ -15,7 +15,7 @@ describe('server configuration', () => {
         ...models,
         APP_DATA_DIRECTORY: '/workspace/.leverframe',
         APP_PORT: '6571',
-        APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
+        APP_UI_BASE_URL: 'https://leverframe.example.com',
         GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
         GITHUB_ALLOWED_OWNER_ID: '42',
         GITHUB_APP_NAME: 'example-leverframe-app',
@@ -29,9 +29,8 @@ describe('server configuration', () => {
       jobsDirectory: '/workspace/.leverframe/jobs',
       githubAppName: 'example-leverframe-app',
       model: 'review-model',
-      development: { model: 'development-model' },
       port: 6571,
-      uiBaseUrl: 'https://leverframe.retn0.dev',
+      uiBaseUrl: 'https://leverframe.example.com',
       webhookUrl: 'https://github.example.com/webhooks/github',
       reasoningEffort: 'medium',
       resourcesDirectory: join(process.cwd(), 'resources'),
@@ -43,7 +42,7 @@ describe('server configuration', () => {
     expect(
       loadServerConfig({
         ...models,
-        APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
+        APP_UI_BASE_URL: 'https://leverframe.example.com',
         GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
         GITHUB_ALLOWED_OWNER_ID: '42',
         GITHUB_APP_NAME: 'example-leverframe-app',
@@ -56,13 +55,12 @@ describe('server configuration', () => {
     const resourcesDirectory = mkdtempSync(join(tmpdir(), 'leverframe-resources-'));
     mkdirSync(resourcesDirectory, { recursive: true });
     writeFileSync(join(resourcesDirectory, 'review-prompt.md'), 'Review the change.\n');
-    writeFileSync(join(resourcesDirectory, 'review-schema.json'), '{"type":"object"}\n');
 
     try {
       expect(
         loadServerConfig({
           ...models,
-          APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
+          APP_UI_BASE_URL: 'https://leverframe.example.com',
           GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
           APP_RESOURCES_DIRECTORY: resourcesDirectory,
           GITHUB_ALLOWED_OWNER_ID: '42',
@@ -78,24 +76,22 @@ describe('server configuration', () => {
   it('fails startup when a required review resource is missing', () => {
     const resourcesDirectory = mkdtempSync(join(tmpdir(), 'leverframe-resources-'));
     try {
-      writeFileSync(join(resourcesDirectory, 'review-prompt.md'), 'Review the change.\n');
-
       expect(() =>
         loadServerConfig({
           ...models,
-          APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
+          APP_UI_BASE_URL: 'https://leverframe.example.com',
           GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
           APP_RESOURCES_DIRECTORY: resourcesDirectory,
           GITHUB_ALLOWED_OWNER_ID: '42',
           GITHUB_APP_NAME: 'example-leverframe-app',
         }),
-      ).toThrow(/review-schema\.json/);
+      ).toThrow(/review-prompt\.md/);
     } finally {
       rmSync(resourcesDirectory, { force: true, recursive: true });
     }
   });
 
-  it.each(['REVIEW_MODEL', 'DEVELOPMENT_MODEL'])('requires an explicit %s', (key) => {
+  it('requires an explicit review model', () => {
     expect(() =>
       loadServerConfig({
         ...models,
@@ -104,7 +100,7 @@ describe('server configuration', () => {
         GITHUB_ALLOWED_OWNER_ID: '42',
         GITHUB_APP_NAME: 'example-leverframe-app',
         REVIEW_SANDBOX_TEMPLATE: sandboxTemplate,
-        [key]: undefined,
+        REVIEW_MODEL: undefined,
       }),
     ).toThrow(/model/);
   });
@@ -113,7 +109,7 @@ describe('server configuration', () => {
     expect(
       loadServerConfig({
         ...models,
-        APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
+        APP_UI_BASE_URL: 'https://leverframe.example.com',
         GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
         GITHUB_ALLOWED_OWNER_ID: '42',
         GITHUB_APP_NAME: 'example-leverframe-app',
@@ -125,42 +121,11 @@ describe('server configuration', () => {
     });
   });
 
-  it('enables development for the GitHub App repository catalog with conservative defaults', () => {
-    expect(
-      loadServerConfig({
-        ...models,
-        APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
-        GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
-        GITHUB_ALLOWED_OWNER_ID: '42',
-        GITHUB_APP_NAME: 'example-leverframe-app',
-        REVIEW_SANDBOX_TEMPLATE: sandboxTemplate,
-      }).development,
-    ).toEqual({
-      model: models.DEVELOPMENT_MODEL,
-      commitSkillDirectory: '/agent-skills/commit',
-      createPrSkillDirectory: '/agent-skills/create-pr',
-      verificationCommand: 'pnpm check',
-    });
-  });
-
-  it('rejects malformed development configuration without a compatibility fallback', () => {
-    const environment = {
-      ...models,
-      APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
-      GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
-      GITHUB_ALLOWED_OWNER_ID: '42',
-      GITHUB_APP_NAME: 'example-leverframe-app',
-      REVIEW_SANDBOX_TEMPLATE: sandboxTemplate,
-      DEVELOPMENT_VERIFICATION_COMMAND: '   ',
-    };
-    expect(() => loadServerConfig(environment)).toThrow();
-  });
-
   it('rejects unsupported reasoning effort instead of silently falling back', () => {
     expect(() =>
       loadServerConfig({
         ...models,
-        APP_UI_BASE_URL: 'https://leverframe.retn0.dev',
+        APP_UI_BASE_URL: 'https://leverframe.example.com',
         GITHUB_WEBHOOK_URL: 'https://github.example.com/webhooks/github',
         GITHUB_ALLOWED_OWNER_ID: '42',
         GITHUB_APP_NAME: 'example-leverframe-app',

@@ -27,7 +27,6 @@ async function start(root: string, model = 'gpt-6-astra', uiBaseUrl = 'http://lo
     GITHUB_WEBHOOK_URL: 'http://localhost/webhooks/github',
     REVIEW_SANDBOX_TEMPLATE: `leverframe-review-sandbox:sha256-${'a'.repeat(64)}`,
     REVIEW_MODEL: model,
-    DEVELOPMENT_MODEL: 'development-model',
     REVIEW_REASONING_EFFORT: 'high',
   });
   const database = new JobDatabase(config.databasePath);
