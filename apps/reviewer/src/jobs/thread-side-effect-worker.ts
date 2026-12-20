@@ -4,7 +4,6 @@ import {
   GitHubReviewThreadClient,
   GitHubThreadResolutionError,
 } from '../github/review-thread-client.js';
-import { sanitizeCheckError } from '../review/status-comment.js';
 import type { JobDatabase } from './database.js';
 
 const recoveryDelayMilliseconds = 60 * 60_000;
@@ -187,5 +186,6 @@ export class ThreadSideEffectWorker {
 }
 
 function errorMessage(error: unknown): string {
-  return sanitizeCheckError(error instanceof Error ? error.message : String(error));
+  const message = error instanceof Error ? error.message : String(error);
+  return (message.split('\n', 1)[0] ?? 'Unknown error').slice(0, 500);
 }

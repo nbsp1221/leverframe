@@ -1,4 +1,5 @@
 import { productName, reviewProtocol } from '../identity.js';
+import { type ReviewFailureCode, reviewFailureMessages } from './failure.js';
 import { type ReviewResult, reviewCoverage } from './result.js';
 
 interface ReviewStatusJob {
@@ -9,11 +10,6 @@ interface ReviewStatusJob {
 
 export function failurePhase(state: string): string {
   return state.toLowerCase().replaceAll('_', ' ');
-}
-
-export function sanitizeCheckError(message: string): string {
-  const firstLine = message.split('\n', 1)[0] ?? 'Unknown error';
-  return firstLine.slice(0, 500);
 }
 
 export function renderProgressComment(job: ReviewStatusJob, checkRunId: number): string {
@@ -199,7 +195,7 @@ export function renderCancelledComment(
 
 export function renderFailedComment(input: {
   checkRunId: number;
-  error: string;
+  errorCode: ReviewFailureCode;
   job: ReviewStatusJob;
   phase: string;
 }): string {
@@ -211,7 +207,7 @@ export function renderFailedComment(input: {
     '',
     `- Phase: ${failurePhase(input.phase)}`,
     `- Reviewed commit: \`${input.job.headSha.slice(0, 7)}\``,
-    `- Error: ${sanitizeCheckError(input.error)}`,
+    `- Error: ${reviewFailureMessages[input.errorCode]}`,
     '',
     `[View check run](https://github.com/${input.job.repository}/runs/${input.checkRunId})`,
   ].join('\n');

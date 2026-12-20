@@ -189,9 +189,14 @@ describe('SandboxReviewer', () => {
   it.each([
     ['401 Unauthorized from upstream', 'Codex exited', 'Codex authentication failed'],
     [undefined, 'Please run codex login', 'Codex authentication failed'],
+    ['This content was flagged for possible cybersecurity risk.', 'Codex exited', 'safety policy'],
+    ['You’ve hit your usage limit.', 'Codex exited', 'usage limit'],
+    [undefined, 'usage_limit_reached', 'usage limit'],
+    ['Turn failed', '401 Unauthorized', 'Codex authentication failed'],
+    ['Turn failed', 'content_policy_violation', 'safety policy'],
     [undefined, 'Sandbox timed out', 'Sandbox timed out'],
   ])(
-    'explains login failures without masking other errors (%s, %s)',
+    'classifies Codex failures without masking other errors (%s, %s)',
     async (event, error, expected) => {
       const { reviewer, request } = makeReview();
       vi.mocked(runStreamingProcess).mockImplementationOnce((_command, _args, options) => {

@@ -1,5 +1,6 @@
 import type { CodexExecutionRecorder } from '../execution/codex-events.js';
 import { reviewProtocol } from '../identity.js';
+import { CodexFailure, classifyCodexFailure } from '../review/failure.js';
 import { modelResultSchema } from '../review/result.js';
 import { runProcess, runStreamingProcess } from '../system/process.js';
 
@@ -55,18 +56,12 @@ export async function runCodexReview({
       },
     ).finally(() => recorder.stop());
   } catch (error) {
-    // The CLI can report login failures on its JSON stream or stderr.
-    const diagnostic = recorder.lastFailure ?? (error instanceof Error ? error.message : '');
-    if (
-      !signal.aborted &&
-      /401 unauthorized|not logged in|please (?:run .*?codex login|sign in again)|refresh_token_(?:expired|reused|revoked)/i.test(
-        diagnostic,
-      )
-    ) {
-      throw new Error(
-        'Codex authentication failed. Check the OpenAI login on the Docker Sandboxes host and retry the review.',
-        { cause: error },
-      );
+    // The CLI can report the cause in a JSON event or on stderr.
+    const code =
+      classifyCodexFailure(recorder.lastFailure ?? '') ??
+      classifyCodexFailure(error instanceof Error ? error.message : '');
+    if (!signal.aborted && code) {
+      throw new CodexFailure(code, error);
     }
     throw error;
   }

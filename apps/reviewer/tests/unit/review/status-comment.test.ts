@@ -122,17 +122,16 @@ describe('review status comments', () => {
     expect(comment).toContain('1 fixed review thread is pending resolution');
   });
 
-  it('limits a failed status comment to the first error line', () => {
+  it('only publishes the selected failure category', () => {
     const comment = renderFailedComment({
       checkRunId: 123,
-      error: 'first line\nsensitive detail',
+      errorCode: 'CODEX_POLICY_BLOCKED',
       job,
       phase: 'SANDBOX_CREATING',
     });
 
     expect(comment).toContain('Phase: sandbox creating');
-    expect(comment).toContain('Error: first line');
-    expect(comment).not.toContain('sensitive detail');
+    expect(comment).toContain('Error: Codex stopped the review because of a safety policy.');
   });
 
   it('marks incomplete coverage as neutral and reports omitted files', () => {
