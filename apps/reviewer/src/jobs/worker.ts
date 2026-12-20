@@ -6,6 +6,7 @@ import type { ReviewableLines } from '../review/diff-lines.js';
 import type { SandboxReviewer } from '../sandbox/reviewer.js';
 import { GitHubAppClient } from '../github/client.js';
 import { reviewProtocol } from '../identity.js';
+import { CodexFailure, reviewFailureMessages } from '../review/failure.js';
 import { selectReviewContext } from '../review/history.js';
 import { prepareReviewPublication } from '../review/publication.js';
 import { parseRepositoryPolicy } from '../review/repository-policy.js';
@@ -18,7 +19,6 @@ import {
   renderProgressComment,
   renderSupersededComment,
   reviewCheckOutput,
-  sanitizeCheckError,
 } from '../review/status-comment.js';
 import type { ManualCommand } from './command.js';
 import type {
@@ -556,9 +556,14 @@ export class ReviewWorker {
 
     console.error(`review job ${input.job.id} failed: ${message}`);
     const timedOut = isTimeoutError(input.error);
+    const errorCode = timedOut
+      ? 'TIMEOUT'
+      : input.error instanceof CodexFailure
+        ? input.error.code
+        : 'REVIEW_FAILED';
     this.options.database.updateJob({
       attempt: input.job.attempt ?? 0,
-      errorCode: timedOut ? 'TIMEOUT' : 'REVIEW_FAILED',
+      errorCode,
       error: message.slice(0, 4_000),
       expectedStates: [input.phase],
       id: input.job.id,
@@ -571,7 +576,7 @@ export class ReviewWorker {
           conclusion: timedOut ? 'timed_out' : 'failure',
           installationId: input.job.installationId,
           output: {
-            summary: `Review failed during ${failurePhase(input.phase)}.\n\n${sanitizeCheckError(message)}`,
+            summary: `Review failed during ${failurePhase(input.phase)}.\n\n${reviewFailureMessages[errorCode]}`,
             title: 'Code review failed',
           },
           repository: input.job.repository,
@@ -588,7 +593,7 @@ export class ReviewWorker {
       await this.#writeStatusComment({
         body: renderFailedComment({
           checkRunId: input.checkRunId,
-          error: message,
+          errorCode,
           job: input.job,
           phase: input.phase,
         }),

@@ -1,10 +1,17 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import type { CredentialStore } from '../../../src/github/credentials.js';
 import type { SandboxReviewer } from '../../../src/sandbox/reviewer.js';
 import { JobDatabase } from '../../../src/jobs/database.js';
 import { ReviewWorker } from '../../../src/jobs/worker.js';
+import { CodexFailure } from '../../../src/review/failure.js';
 
 const github = vi.hoisted(() => ({
+  createQueuedCheckRun: vi.fn(),
+  getRepositoryTextFile: vi.fn(),
+  createRepositoryReadToken: vi.fn(),
   startCheckRun: vi.fn(),
   findPublishedReviewId: vi.fn(),
   getPullRequest: vi.fn(),
@@ -12,7 +19,7 @@ const github = vi.hoisted(() => ({
   createStatusComment: vi.fn(),
   updateStatusComment: vi.fn<(input: { body: string }) => void>(),
   publishReview: vi.fn(),
-  completeCheckRun: vi.fn<(input: { output: { title: string } }) => void>(),
+  completeCheckRun: vi.fn<(input: { output: { title: string; summary: string } }) => void>(),
 }));
 vi.mock('../../../src/github/client.js', () => ({
   GitHubAppClient: vi.fn(function () {
@@ -105,6 +112,89 @@ it.each([true, false])(
       warning.mockRestore();
       await worker.stop();
       database.close();
+    }
+  },
+);
+
+const privateFailure = new Error(
+  'sbx exec /private/workspace/schema.json\nAuthorization: Bearer fixture',
+);
+it.each([
+  [privateFailure, 'REVIEW_FAILED', 'private Leverframe run'],
+  [
+    new CodexFailure('CODEX_POLICY_BLOCKED', privateFailure),
+    'CODEX_POLICY_BLOCKED',
+    'safety policy',
+  ],
+  [new CodexFailure('CODEX_USAGE_LIMIT', privateFailure), 'CODEX_USAGE_LIMIT', 'usage limit'],
+  [
+    new CodexFailure('CODEX_AUTHENTICATION', privateFailure),
+    'CODEX_AUTHENTICATION',
+    'authentication failed',
+  ],
+  [Object.assign(new Error(privateFailure.message), { timedOut: true }), 'TIMEOUT', 'timed out'],
+] as const)(
+  'publishes only a safe failure message and stops after one attempt (%s, %s)',
+  async (error, code, notice) => {
+    vi.clearAllMocks();
+    const database = new JobDatabase(':memory:');
+    const jobsDirectory = mkdtempSync(join(tmpdir(), 'leverframe-failure-'));
+    const headSha = 'a'.repeat(40);
+    database.enqueuePullRequest({
+      repository: 'example/project',
+      pullRequestNumber: 1,
+      headSha,
+      action: 'opened',
+      deliveryId: 'delivery',
+      installationId: 1,
+      policyVersion: 'v1',
+    });
+    github.createQueuedCheckRun.mockResolvedValue(12);
+    github.createStatusComment.mockResolvedValue(51);
+    github.getPullRequest.mockResolvedValue({
+      draft: false,
+      headSha,
+      baseSha: 'b'.repeat(40),
+      state: 'open',
+    });
+    github.createRepositoryReadToken.mockResolvedValue('fixture');
+    const review = vi.fn().mockRejectedValue(error);
+    const worker = new ReviewWorker({
+      allowedOwnerId: 1,
+      credentials: { read: () => ({}) } as unknown as CredentialStore,
+      database,
+      jobsDirectory,
+      reviewer: { review } as unknown as SandboxReviewer,
+    });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      worker.start();
+      await vi.waitFor(() => expect(github.updateStatusComment).toHaveBeenCalledOnce());
+      const latest = database.getLatestJobStatus('example/project', 1)!;
+      expect(database.getReviewJob(latest.id)).toMatchObject({
+        state: code === 'TIMEOUT' ? 'TIMED_OUT' : 'FAILED',
+        errorCode: code,
+        attempt: 1,
+      });
+      if (code === 'REVIEW_FAILED') {
+        expect(database.getReviewJob(latest.id)?.errorExcerpt).toContain('schema.json');
+        expect(database.getReviewJob(latest.id)?.errorExcerpt).not.toContain('Bearer fixture');
+      }
+      for (const body of [
+        github.completeCheckRun.mock.lastCall?.[0].output.summary,
+        github.updateStatusComment.mock.lastCall?.[0].body,
+      ]) {
+        expect(body).toContain(notice);
+        expect(body).not.toMatch(/sbx exec|schema\.json|private\/workspace|Bearer|fixture/);
+      }
+      expect(review).toHaveBeenCalledOnce();
+      expect(github.publishReview).not.toHaveBeenCalled();
+      expect(database.hasQueuedJobs()).toBe(false);
+    } finally {
+      await worker.stop();
+      log.mockRestore();
+      database.close();
+      rmSync(jobsDirectory, { force: true, recursive: true });
     }
   },
 );
